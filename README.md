@@ -47,11 +47,19 @@ Por seguridad, **no se almacenan contraseñas en texto plano en el código ni en
      - Haz clic en **"Definir o restablecer contraseña por correo"** para recibir el enlace oficial de Firebase Auth y establecer tu contraseña, **o**
      - Crea/asigna la contraseña directamente desde **Firebase Console > Authentication > Users**.
 
-### Cómo Crear Otro Usuario Administrador con Contraseña
+### Roles de Acceso y Cómo Asignar Administrador o Coach
 
-1. Registra la nueva cuenta con correo y contraseña en `/acceso` (pestaña **Registrarse**) y confirma el correo desde el enlace enviado a la bandeja de entrada.
-2. Inicia sesión en `/admin` con el administrador principal (`hermidesm05@gmail.com`).
-3. Ve a la pestaña **Clientes > Cuentas Registradas** y haz clic en **"Hacer Admin"** junto al usuario correspondiente (esto registra su `uid` en la colección `/admins/{uid}` y actualiza su rol).
+El sistema cuenta con tres niveles de rol en `/admin`:
+
+- **Administrador (`admin`)**: Acceso completo a toda la plataforma (resumen financiero y pagos Google Pay, gestión de clientes y membresías, asignación de roles, tareas, dietas semanales, catálogo de tienda, detalle/despacho de pedidos y envíos por Gmail). **Cualquier administrador activo** puede promover o cambiar el rol de otros usuarios a **Admin** o **Coach**.
+- **Coach (`coach`)**: Acceso exclusivo de entrenamiento en `/admin` para gestionar **Enviar Tareas**, **Dietas Semanales** y consultar **Atletas & Entrenos** (sin acceso a facturación, pagos Google Pay, tienda/pedidos, Gmail ni asignación de roles).
+- **Miembro (`member`)**: Acceso al portal del atleta (`/portal`) y tienda exclusiva (`/store`).
+
+#### Pasos para asignar a cualquier usuario como Administrador o Coach:
+
+1. Registra la nueva cuenta con correo y contraseña en `/acceso` (pestaña **Registrarse**) o con Google, y confirma el correo si aplica.
+2. Inicia sesión en `/admin` con el administrador actual (por ejemplo `hermidesm05@gmail.com` u otro administrador ya asignado).
+3. Ve a la pestaña **Clientes > Cuentas Registradas** y selecciona el nuevo rol en el desplegable junto al usuario: **Miembro**, **Coach (Solo Entreno/Dietas)** o **Admin (Acceso Total)**.
 
 *(Nota: si habilitas Facebook o GitHub como métodos de acceso adicionales en `/acceso`, actívalos primero en **Firebase Console > Authentication > Sign-in method**).*
 
@@ -92,16 +100,12 @@ Por seguridad, **no se almacenan contraseñas en texto plano en el código ni en
 ├── firestore.rules                # Reglas de seguridad Firestore endurecidas
 ├── firebase-blueprint.json        # Esquema declarativo de entidades y colecciones
 ├── firebase-applet-config.json    # Configuración pública del proyecto Firebase Web
-└── public/brand/danko-logo-dark.jpg  # Archivo del logotipo oficial usado en Navbar, Hero y Footer
+└── public/assets/aistudio/Gemini_Generated_Image_8lpopq8lpopq8lpo_cc2ee55b.jpeg  # Logotipo oficial del cliente usado en Navbar, Hero, Footer y navegación interna
 ```
 
-### Reemplazar el Logotipo Original del Cliente
+### Logotipo Oficial del Cliente
 
-Para usar exactamente los archivos originales del cliente sin modificaciones ni recortes:
-
-1. Reemplaza `public/brand/danko-logo-dark.jpg` con tu archivo original sobre fondo oscuro (`Gemini_Generated_Image_8lpopq8lpopq8lpo.jpeg`, manteniendo el nombre `danko-logo-dark.jpg`).
-2. Si deseas conservar una copia adicional sin fondo/fondo claro para material impreso o variantes futuras, guárdala en `public/brand/danko-logo-light.png`.
-3. El componente `components/DankoLogo.tsx` renderiza el archivo con `object-contain` para respetar el 100% de las proporciones originales de la marca.
+El componente `components/DankoLogo.tsx` carga directamente el archivo original proporcionado en `public/assets/aistudio/Gemini_Generated_Image_8lpopq8lpopq8lpo_cc2ee55b.jpeg` usando `object-contain` para respetar el 100% de las proporciones y el arte original de la marca en la barra de navegación, el Hero, el footer y todas las rutas de la plataforma.
 
 ---
 
@@ -109,7 +113,8 @@ Para usar exactamente los archivos originales del cliente sin modificaciones ni 
 
 Las reglas en `firestore.rules` aplican aislamiento por propietario, validación estricta de tipos/longitudes y transacciones atómicas (`writeBatch`) para pagos:
 
-- `admins/{uid}`: Lista de administradores autorizados (gestionada por el administrador bootstrap).
+- `admins/{uid}`: Lista de administradores autorizados (cualquier administrador actual puede promover o revocar otros administradores).
+- `coaches/{uid}`: Lista de coaches autorizados con acceso exclusivo a tareas, dietas y seguimiento de entrenamientos.
 - `users/{uid}`: Perfil, rol, plan activo (`none | basic | pro | vip`), estado y vigencia. Activar un plan desde cliente exige un documento de pago `succeeded` en el mismo batch.
 - `clients/{clientId}`: Directorio de clientes incluidos manualmente por el administrador.
 - `tasks/{taskId}`: Tareas enviadas por el administrador; el cliente solo puede actualizar el estado (`pending` → `in_progress` → `completed`).

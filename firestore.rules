@@ -48,6 +48,14 @@ service cloud.firestore {
       );
     }
 
+    function isCoach() {
+      return isVerified() && exists(/databases/$(database)/documents/coaches/$(request.auth.uid));
+    }
+
+    function isStaff() {
+      return isAdmin() || isCoach();
+    }
+
     function isNonEmptyString(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
@@ -57,7 +65,7 @@ service cloud.firestore {
     }
 
     // --- Validation Blueprints ---
-    function isValidAdminRecord(data) {
+    function isValidStaffRecord(data) {
       return data.keys().hasAll(['email', 'displayName', 'createdAt'])
         && data.keys().hasOnly(['email', 'displayName', 'createdAt'])
         && isNonEmptyString(data.email, 3, 160)
@@ -77,7 +85,7 @@ service cloud.firestore {
         && isNonEmptyString(data.displayName, 2, 100)
         && isNonEmptyString(data.email, 3, 160)
         && (!('phone' in data) || isOptionalString(data.phone, 32))
-        && data.role in ['member', 'admin']
+        && data.role in ['member', 'coach', 'admin']
         && data.planId in ['none', 'basic', 'pro', 'vip']
         && data.subscriptionStatus in ['inactive', 'active', 'past_due']
         && (!('subscriptionEndsAt' in data) || isOptionalString(data.subscriptionEndsAt, 40))
@@ -207,7 +215,7 @@ service cloud.firestore {
           'userId', 'userEmail', 'userName', 'items', 'totalUsd', 'paymentMethod', 'paymentId', 'cardLast4', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'userId', 'userEmail', 'userName', 'items', 'totalUsd', 'paymentMethod', 'paymentId', 'cardLast4', 'status', 'createdAt', 'updatedAt'
+          'userId', 'userEmail', 'userName', 'items', 'totalUsd', 'paymentMethod', 'paymentId', 'cardLast4', 'status', 'dispatchNotes', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.userId)
         && isNonEmptyString(data.userEmail, 3, 160)
@@ -216,16 +224,18 @@ service cloud.firestore {
         && data.items.size() >= 1 && data.items.size() <= 20
         && data.items[0] is map
         && data.items[0].keys().hasAll(['productId', 'name', 'qty', 'priceUsd'])
-        && data.items[0].keys().hasOnly(['productId', 'name', 'qty', 'priceUsd'])
+        && data.items[0].keys().hasOnly(['productId', 'name', 'qty', 'priceUsd', 'dispatched'])
         && isNonEmptyString(data.items[0].productId, 1, 128)
         && isNonEmptyString(data.items[0].name, 1, 100)
         && data.items[0].qty is number && data.items[0].qty >= 1 && data.items[0].qty <= 50
         && data.items[0].priceUsd is number && data.items[0].priceUsd > 0
+        && (!('dispatched' in data.items[0]) || data.items[0].dispatched is bool)
         && data.totalUsd is number && data.totalUsd > 0 && data.totalUsd <= 100000
         && data.paymentMethod == 'google_pay'
         && isValidId(data.paymentId)
         && isNonEmptyString(data.cardLast4, 4, 4)
         && data.status in ['paid', 'preparing', 'ready', 'delivered']
+        && (!('dispatchNotes' in data) || isOptionalString(data.dispatchNotes, 400))
         && data.createdAt is timestamp
         && data.updatedAt == request.time;
     }
@@ -270,19 +280,40 @@ service cloud.firestore {
         && (!('sentAt' in data) || data.sentAt == request.time);
     }
 
+    function isValidSiteContent(data, langId) {
+      return data.keys().hasAll(['lang', 'texts', 'images', 'icons', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['lang', 'texts', 'images', 'icons', 'updatedBy', 'updatedAt'])
+        && data.lang == langId
+        && langId in ['es', 'en', 'fr', 'ht']
+        && data.texts is map && data.texts.size() <= 140
+        && data.images is map && data.images.size() <= 12
+        && data.icons is map && data.icons.size() <= 20
+        && isNonEmptyString(data.updatedBy, 2, 160)
+        && data.updatedAt == request.time;
+    }
+
     // --- Collection Rules ---
 
-    // 1. Admins
+    // 1. Admins (Current admins can promote or revoke other admins; self-delete blocked)
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
       allow list: if isAdmin();
-      allow create, update, delete: if isValidId(adminId) && isBootstrapAdmin() && isValidAdminRecord(incoming());
+      allow create, update: if isValidId(adminId) && isAdmin() && isValidStaffRecord(incoming());
+      allow delete: if isValidId(adminId) && isAdmin() && adminId != request.auth.uid;
     }
 
-    // 2. Users (PII isolated to owner or admin, atomic payment verification for plan activation)
-    match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    // 1b. Coaches (Coaching-only console access, managed by Admins)
+    match /coaches/{coachId} {
+      allow get: if isValidId(coachId) && (isOwner(coachId) || isAdmin());
       allow list: if isAdmin();
+      allow create, update: if isValidId(coachId) && isAdmin() && isValidStaffRecord(incoming());
+      allow delete: if isValidId(coachId) && isAdmin();
+    }
+
+    // 2. Users (PII isolated to owner or staff; only admin can modify roles/plans)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isStaff());
+      allow list: if isStaff();
       allow create: if isValidId(userId)
         && isVerified()
         && isValidUserProfile(incoming(), userId)
@@ -321,10 +352,10 @@ service cloud.firestore {
       allow delete: if isValidId(userId) && isAdmin();
     }
 
-    // 3. Client Roster (Admin-managed onboarding)
+    // 3. Client Roster (Admin-managed onboarding; Coach read visibility)
     match /clients/{clientId} {
-      allow get: if isValidId(clientId) && ((isSignedIn() && existing().linkedUid == request.auth.uid) || isAdmin());
-      allow list: if (isSignedIn() && existing().linkedUid == request.auth.uid) || isAdmin();
+      allow get: if isValidId(clientId) && ((isSignedIn() && existing().linkedUid == request.auth.uid) || isStaff());
+      allow list: if (isSignedIn() && existing().linkedUid == request.auth.uid) || isStaff();
       allow create: if isValidId(clientId)
         && isAdmin()
         && isValidClientRosterEntry(incoming())
@@ -336,12 +367,12 @@ service cloud.firestore {
       allow delete: if isValidId(clientId) && isAdmin();
     }
 
-    // 4. Tasks (Admin assigns, member updates status only)
+    // 4. Tasks (Admin or Coach assigns, member updates status only)
     match /tasks/{taskId} {
-      allow get: if isValidId(taskId) && ((isSignedIn() && existing().clientUid == request.auth.uid) || isAdmin());
-      allow list: if (isSignedIn() && existing().clientUid == request.auth.uid) || isAdmin();
+      allow get: if isValidId(taskId) && ((isSignedIn() && existing().clientUid == request.auth.uid) || isStaff());
+      allow list: if (isSignedIn() && existing().clientUid == request.auth.uid) || isStaff();
       allow create: if isValidId(taskId)
-        && isAdmin()
+        && isStaff()
         && isValidTask(incoming())
         && incoming().createdAt == request.time;
       allow update: if isValidId(taskId)
@@ -350,36 +381,36 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().clientUid == existing().clientUid
         && (
-          isAdmin() ||
+          isStaff() ||
           (
             isOwner(existing().clientUid)
             && existing().status != 'completed'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(taskId) && isAdmin();
+      allow delete: if isValidId(taskId) && isStaff();
     }
 
-    // 5. Weekly Daily Diets (Admin writes, member reads own)
+    // 5. Weekly Daily Diets (Admin or Coach writes, member reads own)
     match /diets/{dietId} {
-      allow get: if isValidId(dietId) && ((isSignedIn() && existing().clientUid == request.auth.uid) || isAdmin());
-      allow list: if (isSignedIn() && existing().clientUid == request.auth.uid) || isAdmin();
+      allow get: if isValidId(dietId) && ((isSignedIn() && existing().clientUid == request.auth.uid) || isStaff());
+      allow list: if (isSignedIn() && existing().clientUid == request.auth.uid) || isStaff();
       allow create: if isValidId(dietId)
-        && isAdmin()
+        && isStaff()
         && isValidDietPlan(incoming())
         && incoming().createdAt == request.time;
       allow update: if isValidId(dietId)
-        && isAdmin()
+        && isStaff()
         && isValidDietPlan(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().clientUid == existing().clientUid;
-      allow delete: if isValidId(dietId) && isAdmin();
+      allow delete: if isValidId(dietId) && isStaff();
     }
 
-    // 6. Member Workouts (Member self-managed + Admin visibility)
+    // 6. Member Workouts (Member self-managed + Admin/Coach visibility)
     match /workouts/{workoutId} {
-      allow get: if isValidId(workoutId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
-      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+      allow get: if isValidId(workoutId) && ((isSignedIn() && existing().userId == request.auth.uid) || isStaff());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isStaff();
       allow create: if isValidId(workoutId)
         && isVerified()
         && isValidWorkout(incoming())
@@ -426,6 +457,8 @@ service cloud.firestore {
         && isValidStoreOrder(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status == 'paid'
+        && !('dispatchNotes' in incoming())
+        && (!('dispatched' in incoming().items[0]) || incoming().items[0].dispatched == false)
         && incoming().createdAt == request.time
         && existsAfter(/databases/$(database)/documents/payments/$(incoming().paymentId))
         && getAfter(/databases/$(database)/documents/payments/$(incoming().paymentId)).data.userId == request.auth.uid
@@ -477,6 +510,19 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'gmailMessageId', 'sentAt']);
       allow delete: if isValidId(notificationId) && isAdmin();
+    }
+
+    // 11. Landing Page Visual CMS Content (Public read per valid language; strictly Admin-only writes)
+    match /site_content/{langId} {
+      allow get: if isValidId(langId) && langId in ['es', 'en', 'fr', 'ht'];
+      allow list: if false;
+      allow create, update: if isValidId(langId)
+        && langId in ['es', 'en', 'fr', 'ht']
+        && isAdmin()
+        && isValidSiteContent(incoming(), langId);
+      allow delete: if isValidId(langId)
+        && langId in ['es', 'en', 'fr', 'ht']
+        && isAdmin();
     }
   }
 }

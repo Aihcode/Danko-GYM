@@ -1,10 +1,13 @@
 import type {
+  AdminTab,
   CartEntry,
   OrderItem,
+  OrderStatus,
   PaidPlanId,
   StoreCategory,
   StoreImageKey,
   SubscriptionPlanId,
+  UserRole,
   WeeklyDietDays,
 } from './platform-types';
 
@@ -53,7 +56,78 @@ export function cartEntriesToOrderItems(entries: CartEntry[]): OrderItem[] {
       name: sanitizeString(e.product.name, 100),
       qty: Math.max(1, Math.min(50, Math.floor(e.qty))),
       priceUsd: Number(e.product.priceUsd),
+      dispatched: false,
     }));
+}
+
+export function toggleOrderItemDispatched(
+  items: OrderItem[],
+  productId: string
+): OrderItem[] {
+  return items.map((item) =>
+    item.productId === productId
+      ? { ...item, dispatched: !Boolean(item.dispatched) }
+      : { ...item, dispatched: Boolean(item.dispatched) }
+  );
+}
+
+export function setAllOrderItemsDispatched(
+  items: OrderItem[],
+  dispatched: boolean
+): OrderItem[] {
+  return items.map((item) => ({
+    ...item,
+    dispatched,
+  }));
+}
+
+export interface OrderDispatchSummary {
+  totalLines: number;
+  dispatchedLines: number;
+  totalUnits: number;
+  dispatchedUnits: number;
+  allDispatched: boolean;
+}
+
+export function getOrderDispatchSummary(items: OrderItem[]): OrderDispatchSummary {
+  const totalLines = items.length;
+  let dispatchedLines = 0;
+  let totalUnits = 0;
+  let dispatchedUnits = 0;
+
+  for (const item of items) {
+    const qty = Math.max(0, Math.floor(Number(item.qty) || 0));
+    totalUnits += qty;
+    if (Boolean(item.dispatched)) {
+      dispatchedLines += 1;
+      dispatchedUnits += qty;
+    }
+  }
+
+  return {
+    totalLines,
+    dispatchedLines,
+    totalUnits,
+    dispatchedUnits,
+    allDispatched: totalLines > 0 && dispatchedLines === totalLines,
+  };
+}
+
+export function deriveOrderStatusAfterDispatch(
+  currentStatus: OrderStatus,
+  items: OrderItem[]
+): OrderStatus {
+  const summary = getOrderDispatchSummary(items);
+  if (summary.allDispatched) {
+    return 'delivered';
+  }
+  if (summary.dispatchedLines > 0) {
+    return currentStatus === 'ready' ? 'ready' : 'preparing';
+  }
+  if (currentStatus === 'delivered') {
+    return 'preparing';
+  }
+  return currentStatus;
 }
 
 export function createEmptyDietDays(): WeeklyDietDays {
@@ -149,6 +223,74 @@ export function validateWorkoutFields(input: {
     return 'weightKg';
   }
   return null;
+}
+
+export function validateStoreProductInput(input: {
+  name: string;
+  priceUsd: number;
+  stock: number;
+  description: string;
+}): string | null {
+  if (input.name.trim().length < 2 || input.name.trim().length > 100) {
+    return 'name';
+  }
+  if (!Number.isFinite(input.priceUsd) || input.priceUsd <= 0 || input.priceUsd > 10000) {
+    return 'priceUsd';
+  }
+  if (!Number.isFinite(input.stock) || input.stock < 0 || input.stock > 10000) {
+    return 'stock';
+  }
+  if (input.description.trim().length < 2 || input.description.trim().length > 400) {
+    return 'description';
+  }
+  return null;
+}
+
+const ALL_ADMIN_TABS: AdminTab[] = ['overview', 'clients', 'tasks', 'diets', 'store', 'gmail'];
+const COACH_ONLY_TABS: AdminTab[] = ['tasks', 'diets', 'clients'];
+
+export function getAvailableAdminTabs(isAdmin: boolean, isCoach: boolean): AdminTab[] {
+  if (isAdmin) return ALL_ADMIN_TABS;
+  if (isCoach) return COACH_ONLY_TABS;
+  return [];
+}
+
+export function resolveAdminTab(
+  requestedTab: string | null | undefined,
+  isAdmin: boolean,
+  isCoach: boolean
+): AdminTab {
+  const allowed = getAvailableAdminTabs(isAdmin, isCoach);
+  if (requestedTab && allowed.includes(requestedTab as AdminTab)) {
+    return requestedTab as AdminTab;
+  }
+  return allowed[0] || 'overview';
+}
+
+export function canAssignUserRole(input: {
+  actorIsAdmin: boolean;
+  actorUid?: string | null;
+  targetUid: string;
+  targetEmail?: string | null;
+  bootstrapAdminEmail?: string;
+}): boolean {
+  if (!input.actorIsAdmin || !input.actorUid) return false;
+  if (input.actorUid === input.targetUid) return false;
+  if (
+    input.bootstrapAdminEmail &&
+    input.targetEmail &&
+    input.targetEmail.trim().toLowerCase() === input.bootstrapAdminEmail.trim().toLowerCase()
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function normalizeUserRole(role: string | undefined): UserRole {
+  if (role === 'admin' || role === 'coach' || role === 'member') {
+    return role;
+  }
+  return 'member';
 }
 
 export interface DefaultSeedProduct {

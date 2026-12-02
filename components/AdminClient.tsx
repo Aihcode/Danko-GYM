@@ -4,20 +4,24 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   ClipboardList,
   CreditCard,
+  Dumbbell,
+  Eye,
   Lock,
   Mail,
   Package,
+  Pencil,
   Plus,
   Send,
   ShieldAlert,
-  ShieldCheck,
   Sparkles,
   Trash2,
   Users,
   Utensils,
+  X,
 } from 'lucide-react';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import {
@@ -44,8 +48,10 @@ import {
 import { PLATFORM_COPY } from '@/lib/platform-i18n';
 import {
   WEEKDAY_KEYS,
+  type AdminTab,
   type ClientRosterEntry,
   type ClientTask,
+  type MemberWorkout,
   type OrderStatus,
   type PaymentRecord,
   type StoreCategory,
@@ -56,23 +62,28 @@ import {
   type SubscriptionStatus,
   type TaskPriority,
   type UserProfile,
+  type UserRole,
   type WeekdayKey,
   type WeeklyDietDays,
   type WeeklyDietPlan,
 } from '@/lib/platform-types';
 import {
   DEFAULT_STORE_CATALOG,
+  canAssignUserRole,
   createEmptyDietDays,
   createSampleDietDays,
   formatCurrencyUsd,
+  getAvailableAdminTabs,
+  getOrderDispatchSummary,
+  normalizeUserRole,
+  resolveAdminTab,
   sanitizeString,
+  validateStoreProductInput,
 } from '@/lib/platform-utils';
 import { usePersistentLanguage } from '@/lib/use-language';
 import ConfirmEmailModal from './ConfirmEmailModal';
 import { useFirebase } from './FirebaseProvider';
 import PlatformNav from './PlatformNav';
-
-type AdminTab = 'overview' | 'clients' | 'tasks' | 'diets' | 'store' | 'gmail';
 
 interface PendingEmailDraft {
   outboxId?: string;
@@ -90,6 +101,8 @@ export default function AdminClient() {
   const {
     user,
     isAdmin,
+    isCoach,
+    isStaff,
     authReady,
     gmailConnected,
     gmailToken,
@@ -112,6 +125,7 @@ export default function AdminClient() {
   const [clients, setClients] = useState<ClientRosterEntry[]>([]);
   const [tasks, setTasks] = useState<ClientTask[]>([]);
   const [diets, setDiets] = useState<WeeklyDietPlan[]>([]);
+  const [workouts, setWorkouts] = useState<MemberWorkout[]>([]);
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
@@ -150,6 +164,16 @@ export default function AdminClient() {
   const [prodImageKey, setProdImageKey] = useState<StoreImageKey>('whey');
   const [prodDesc, setProdDesc] = useState('');
 
+  // Inline Edit Store Product form
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [editProdName, setEditProdName] = useState('');
+  const [editProdCategory, setEditProdCategory] = useState<StoreCategory>('supplements');
+  const [editProdPrice, setEditProdPrice] = useState('0');
+  const [editProdStock, setEditProdStock] = useState('0');
+  const [editProdImageKey, setEditProdImageKey] = useState<StoreImageKey>('whey');
+  const [editProdDesc, setEditProdDesc] = useState('');
+  const [editProdError, setEditProdError] = useState<string | null>(null);
+
   // Gmail & Confirmation Modal
   const [adminRecipient, setAdminRecipient] = useState(BOOTSTRAP_ADMIN_EMAIL);
   const [manualTo, setManualTo] = useState('');
@@ -160,7 +184,18 @@ export default function AdminClient() {
   const [emailModalError, setEmailModalError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!authReady || !user || !user.emailVerified || !isAdmin) {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const requestedTab = params.get('tab');
+    const resolved = resolveAdminTab(requestedTab, isAdmin, isCoach);
+    const timerId = window.setTimeout(() => {
+      setActiveTab(resolved);
+    }, 0);
+    return () => window.clearTimeout(timerId);
+  }, [isAdmin, isCoach]);
+
+  useEffect(() => {
+    if (!authReady || !user || !user.emailVerified || !isStaff) {
       return;
     }
 
@@ -209,65 +244,85 @@ export default function AdminClient() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'diets')
     );
 
-    const unsubProducts = onSnapshot(
-      collection(db, 'products'),
+    const unsubWorkouts = onSnapshot(
+      collection(db, 'workouts'),
       (snap) => {
         const list = snap.docs.map((d) => ({
           id: d.id,
-          ...(d.data() as Omit<StoreProduct, 'id'>),
+          ...(d.data() as Omit<MemberWorkout, 'id'>),
         }));
-        setProducts(list);
+        setWorkouts(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'products')
+      (err) => handleFirestoreError(err, OperationType.LIST, 'workouts')
     );
 
-    const unsubOrders = onSnapshot(
-      collection(db, 'orders'),
-      (snap) => {
-        const list = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<StoreOrder, 'id'>),
-        }));
-        setOrders(list);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'orders')
-    );
+    let unsubProducts = () => {};
+    let unsubOrders = () => {};
+    let unsubPayments = () => {};
+    let unsubOutbox = () => {};
 
-    const unsubPayments = onSnapshot(
-      collection(db, 'payments'),
-      (snap) => {
-        const list = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<PaymentRecord, 'id'>),
-        }));
-        setPayments(list);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'payments')
-    );
+    if (isAdmin) {
+      unsubProducts = onSnapshot(
+        collection(db, 'products'),
+        (snap) => {
+          const list = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<StoreProduct, 'id'>),
+          }));
+          setProducts(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'products')
+      );
 
-    const unsubOutbox = onSnapshot(
-      collection(db, 'email_outbox'),
-      (snap) => {
-        const list = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<EmailNotificationDoc, 'id'>),
-        }));
-        setOutbox(list);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'email_outbox')
-    );
+      unsubOrders = onSnapshot(
+        collection(db, 'orders'),
+        (snap) => {
+          const list = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<StoreOrder, 'id'>),
+          }));
+          setOrders(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'orders')
+      );
+
+      unsubPayments = onSnapshot(
+        collection(db, 'payments'),
+        (snap) => {
+          const list = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<PaymentRecord, 'id'>),
+          }));
+          setPayments(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'payments')
+      );
+
+      unsubOutbox = onSnapshot(
+        collection(db, 'email_outbox'),
+        (snap) => {
+          const list = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<EmailNotificationDoc, 'id'>),
+          }));
+          setOutbox(list);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'email_outbox')
+      );
+    }
 
     return () => {
       unsubUsers();
       unsubClients();
       unsubTasks();
       unsubDiets();
+      unsubWorkouts();
       unsubProducts();
       unsubOrders();
       unsubPayments();
       unsubOutbox();
     };
-  }, [authReady, user, isAdmin]);
+  }, [authReady, user, isAdmin, isStaff]);
 
   const effectiveTaskTargetUid = useMemo(() => {
     if (taskClientUid) return taskClientUid;
@@ -292,9 +347,15 @@ export default function AdminClient() {
     [users]
   );
 
-  const isBootstrapOwner =
-    Boolean(user?.emailVerified) &&
-    user?.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
+  const allowedTabs = useMemo(
+    () => getAvailableAdminTabs(isAdmin, isCoach),
+    [isAdmin, isCoach]
+  );
+
+  const effectiveTab: AdminTab = useMemo(() => {
+    if (allowedTabs.includes(activeTab)) return activeTab;
+    return allowedTabs[0] || 'overview';
+  }, [allowedTabs, activeTab]);
 
   const handleAdminEmailLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -368,32 +429,53 @@ export default function AdminClient() {
     }
   };
 
-  const handleToggleAdminRole = async (targetUser: UserProfile) => {
-    if (!isBootstrapOwner || targetUser.uid === user?.uid) return;
-    const makeAdmin = targetUser.role !== 'admin';
+  const handleChangeUserRole = async (targetUser: UserProfile, nextRole: UserRole) => {
+    if (
+      !canAssignUserRole({
+        actorIsAdmin: isAdmin,
+        actorUid: user?.uid,
+        targetUid: targetUser.uid,
+        targetEmail: targetUser.email,
+        bootstrapAdminEmail: BOOTSTRAP_ADMIN_EMAIL,
+      })
+    ) {
+      return;
+    }
+
+    const safeEmail = sanitizeString(targetUser.email, 160);
+    const safeName = sanitizeString(targetUser.displayName, 100);
+
     try {
       const batch = writeBatch(db);
-      if (makeAdmin) {
+      if (nextRole === 'admin') {
         batch.set(doc(db, 'admins', targetUser.uid), {
-          email: sanitizeString(targetUser.email, 160),
-          displayName: sanitizeString(targetUser.displayName, 100),
+          email: safeEmail,
+          displayName: safeName,
           createdAt: serverTimestamp(),
         });
+        batch.delete(doc(db, 'coaches', targetUser.uid));
+      } else if (nextRole === 'coach') {
+        batch.set(doc(db, 'coaches', targetUser.uid), {
+          email: safeEmail,
+          displayName: safeName,
+          createdAt: serverTimestamp(),
+        });
+        batch.delete(doc(db, 'admins', targetUser.uid));
       } else {
         batch.delete(doc(db, 'admins', targetUser.uid));
+        batch.delete(doc(db, 'coaches', targetUser.uid));
       }
+
       batch.update(doc(db, 'users', targetUser.uid), {
-        role: makeAdmin ? 'admin' : 'member',
+        role: nextRole,
         updatedAt: serverTimestamp(),
       });
       await batch.commit();
       setStatusNotice(
-        makeAdmin
-          ? `${targetUser.displayName} ahora tiene acceso de Administrador.`
-          : `Permisos de administrador removidos para ${targetUser.displayName}.`
+        `${targetUser.displayName}: rol actualizado a ${c.roleLabels[nextRole]}.`
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `admins/${targetUser.uid}`);
+      handleFirestoreError(err, OperationType.WRITE, `users/${targetUser.uid}`);
     }
   };
 
@@ -548,6 +630,54 @@ export default function AdminClient() {
     }
   };
 
+  const handleStartEditProduct = (prod: StoreProduct) => {
+    setEditingProductId(prod.id);
+    setEditProdName(prod.name);
+    setEditProdCategory(prod.category);
+    setEditProdPrice(String(prod.priceUsd));
+    setEditProdStock(String(prod.stock));
+    setEditProdImageKey(prod.imageKey);
+    setEditProdDesc(prod.description);
+    setEditProdError(null);
+  };
+
+  const handleSaveProductEdit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!editingProductId) return;
+
+    const priceUsd = Number(editProdPrice);
+    const stock = Math.floor(Number(editProdStock));
+    const description = sanitizeString(editProdDesc || editProdName, 400);
+    const validationErr = validateStoreProductInput({
+      name: editProdName,
+      priceUsd,
+      stock,
+      description,
+    });
+
+    if (validationErr) {
+      setEditProdError(`Revisa el campo "${validationErr}" antes de guardar.`);
+      return;
+    }
+
+    try {
+      await updateDoc(doc(db, 'products', editingProductId), {
+        name: sanitizeString(editProdName, 100),
+        category: editProdCategory,
+        priceUsd: Math.round(priceUsd * 100) / 100,
+        stock: Math.max(0, Math.min(10000, stock)),
+        imageKey: editProdImageKey,
+        description,
+        updatedAt: serverTimestamp(),
+      });
+      setEditingProductId(null);
+      setEditProdError(null);
+      setStatusNotice(c.productUpdated);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `products/${editingProductId}`);
+    }
+  };
+
   const handleOrderStatusChange = async (orderId: string, status: OrderStatus) => {
     try {
       await updateDoc(doc(db, 'orders', orderId), {
@@ -671,7 +801,7 @@ export default function AdminClient() {
               </button>
             </form>
           </div>
-        ) : !user.emailVerified || !isAdmin ? (
+        ) : !user.emailVerified || !isStaff ? (
           <div className="max-w-lg mx-auto bg-[#101012] border border-[#E10600]/40 rounded-xl p-7 sm:p-9 text-center space-y-5">
             <ShieldAlert className="w-10 h-10 text-[#FF3B1F] mx-auto" aria-hidden="true" />
             <div className="space-y-2">
@@ -689,31 +819,62 @@ export default function AdminClient() {
           </div>
         ) : (
           <div className="space-y-8">
-            {/* Admin Header */}
+            {/* Staff Header */}
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#27272C] pb-6">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#FF3B1F]">
-                  {c.kicker}
-                </p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#FF3B1F]">
+                    {isAdmin ? c.kicker : c.coachKicker}
+                  </p>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wider border ${
+                      isAdmin
+                        ? 'bg-[#E10600]/15 border-[#E10600]/45 text-[#FF3B1F]'
+                        : 'bg-[#16161A] border-[#27272C] text-white'
+                    }`}
+                  >
+                    {isAdmin ? common.adminBadge : common.coachBadge}
+                  </span>
+                </div>
                 <h1 className="mt-1.5 font-display text-3xl sm:text-4xl lg:text-5xl font-bold uppercase tracking-tight text-white">
-                  {c.title}
+                  {isAdmin ? c.title : c.coachTitle}
                 </h1>
-                <p className="mt-2 text-sm text-[#D4D4D8] max-w-2xl">{c.subtitle}</p>
+                <p className="mt-2 text-sm text-[#D4D4D8] max-w-2xl">
+                  {isAdmin ? c.subtitle : c.coachSubtitle}
+                </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() => void connectGmail()}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-md text-xs font-semibold uppercase tracking-wider border cursor-pointer shrink-0 ${
-                  gmailConnected
-                    ? 'bg-[#16161A] border-[#27272C] text-white'
-                    : 'bg-[#E10600] border-[#E10600] text-white hover:bg-[#FF3B1F]'
-                }`}
-              >
-                <Mail className="w-4 h-4 text-white" aria-hidden="true" />
-                <span>{gmailConnected ? 'Gmail Conectado' : 'Conectar Gmail'}</span>
-              </button>
+              {isAdmin && (
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <Link
+                    href="/?edit=1"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-md text-xs font-semibold uppercase tracking-wider border border-[#E10600]/70 bg-[#101012] hover:bg-[#E10600] text-white transition-colors"
+                  >
+                    <Pencil className="w-4 h-4 text-[#FF3B1F]" aria-hidden="true" />
+                    <span>Modo Edición Web</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => void connectGmail()}
+                    className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-md text-xs font-semibold uppercase tracking-wider border cursor-pointer ${
+                      gmailConnected
+                        ? 'bg-[#16161A] border-[#27272C] text-white'
+                        : 'bg-[#E10600] border-[#E10600] text-white hover:bg-[#FF3B1F]'
+                    }`}
+                  >
+                    <Mail className="w-4 h-4 text-white" aria-hidden="true" />
+                    <span>{gmailConnected ? 'Gmail Conectado' : 'Conectar Gmail'}</span>
+                  </button>
+                </div>
+              )}
             </div>
+
+            {isCoach && !isAdmin && (
+              <div className="bg-[#101012] border border-[#27272C] rounded-lg px-4 py-3 flex items-center gap-2.5 text-xs sm:text-sm text-[#D4D4D8]">
+                <Dumbbell className="w-4 h-4 text-[#FF3B1F] shrink-0" aria-hidden="true" />
+                <span>{c.coachReadOnlyNotice}</span>
+              </div>
+            )}
 
             {statusNotice && (
               <div
@@ -743,37 +904,43 @@ export default function AdminClient() {
               {(
                 [
                   { id: 'overview', label: c.tabs.overview, icon: CreditCard },
-                  { id: 'clients', label: c.tabs.clients, icon: Users },
+                  {
+                    id: 'clients',
+                    label: isAdmin ? c.tabs.clients : c.coachAthletesTab,
+                    icon: Users,
+                  },
                   { id: 'tasks', label: c.tabs.tasks, icon: ClipboardList },
                   { id: 'diets', label: c.tabs.diets, icon: Utensils },
                   { id: 'store', label: c.tabs.store, icon: Package },
                   { id: 'gmail', label: 'Correos Gmail', icon: Mail },
                 ] as const
-              ).map((tab) => {
-                const Icon = tab.icon;
-                const active = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-md text-xs font-semibold uppercase tracking-wider whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#E10600] border-[#E10600] text-white'
-                        : 'bg-[#101012] border-[#27272C] text-[#D4D4D8] hover:text-white'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" aria-hidden="true" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
+              )
+                .filter((tab) => allowedTabs.includes(tab.id))
+                .map((tab) => {
+                  const Icon = tab.icon;
+                  const active = effectiveTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-md text-xs font-semibold uppercase tracking-wider whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#E10600] border-[#E10600] text-white'
+                          : 'bg-[#101012] border-[#27272C] text-[#D4D4D8] hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" aria-hidden="true" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
             </div>
 
-            {/* Tab 1: Overview & Payments Ledger */}
-            {activeTab === 'overview' && (
+            {/* Tab 1: Overview & Payments Ledger (Admin Only) */}
+            {isAdmin && effectiveTab === 'overview' && (
               <div className="space-y-8">
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                   <div className="bg-[#101012] border border-[#27272C] rounded-xl p-5">
@@ -885,148 +1052,186 @@ export default function AdminClient() {
               </div>
             )}
 
-            {/* Tab 2: Clients Management */}
-            {activeTab === 'clients' && (
+            {/* Tab 2: Clients Management (Admin) / Athletes & Workouts Directory (Coach) */}
+            {effectiveTab === 'clients' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                <form
-                  onSubmit={handleIncludeClient}
-                  className="lg:col-span-5 bg-[#101012] border border-[#27272C] rounded-xl p-6 space-y-4"
-                >
-                  <h2 className="font-display text-xl font-bold uppercase text-white">
-                    {c.addClientTitle}
-                  </h2>
-
-                  <input
-                    type="text"
-                    required
-                    placeholder="Nombre completo"
-                    value={clName}
-                    onChange={(e) => setClName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-[#16161A] border border-[#27272C] rounded-md text-sm text-white focus:outline-none focus:border-[#E10600]"
-                  />
-                  <input
-                    type="email"
-                    required
-                    placeholder="Correo electrónico"
-                    value={clEmail}
-                    onChange={(e) => setClEmail(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-[#16161A] border border-[#27272C] rounded-md text-sm text-white focus:outline-none focus:border-[#E10600]"
-                  />
-                  <input
-                    type="tel"
-                    placeholder="Teléfono / WhatsApp"
-                    value={clPhone}
-                    onChange={(e) => setClPhone(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-[#16161A] border border-[#27272C] rounded-md text-sm text-white focus:outline-none focus:border-[#E10600]"
-                  />
-                  <div className="grid grid-cols-2 gap-3">
-                    <select
-                      aria-label="Plan"
-                      value={clPlan}
-                      onChange={(e) => setClPlan(e.target.value as SubscriptionPlanId)}
-                      className="px-3 py-2.5 bg-[#16161A] border border-[#27272C] rounded-md text-xs text-white"
-                    >
-                      <option value="none">Sin plan</option>
-                      <option value="basic">Básico ($25)</option>
-                      <option value="pro">Pro ($40)</option>
-                      <option value="vip">VIP ($65)</option>
-                    </select>
-                    <select
-                      aria-label="Estado"
-                      value={clStatus}
-                      onChange={(e) => setClStatus(e.target.value as SubscriptionStatus)}
-                      className="px-3 py-2.5 bg-[#16161A] border border-[#27272C] rounded-md text-xs text-white"
-                    >
-                      <option value="active">Activa</option>
-                      <option value="inactive">Inactiva</option>
-                      <option value="past_due">Vencida</option>
-                    </select>
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="Objetivo (Hipertrofia, Fuerza, etc.)"
-                    value={clGoal}
-                    onChange={(e) => setClGoal(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-[#16161A] border border-[#27272C] rounded-md text-sm text-white focus:outline-none focus:border-[#E10600]"
-                  />
-
-                  <button
-                    type="submit"
-                    className="w-full py-3 bg-[#E10600] hover:bg-[#FF3B1F] text-white font-display text-sm font-semibold uppercase tracking-wider rounded-md inline-flex items-center justify-center gap-2 cursor-pointer"
+                {isAdmin && (
+                  <form
+                    onSubmit={handleIncludeClient}
+                    className="lg:col-span-5 bg-[#101012] border border-[#27272C] rounded-xl p-6 space-y-4"
                   >
-                    <Plus className="w-4 h-4" aria-hidden="true" />
-                    <span>{c.addClientTitle}</span>
-                  </button>
-                </form>
+                    <h2 className="font-display text-xl font-bold uppercase text-white">
+                      {c.addClientTitle}
+                    </h2>
 
-                <div className="lg:col-span-7 space-y-6">
+                    <input
+                      type="text"
+                      required
+                      placeholder="Nombre completo"
+                      value={clName}
+                      onChange={(e) => setClName(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-[#16161A] border border-[#27272C] rounded-md text-sm text-white focus:outline-none focus:border-[#E10600]"
+                    />
+                    <input
+                      type="email"
+                      required
+                      placeholder="Correo electrónico"
+                      value={clEmail}
+                      onChange={(e) => setClEmail(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-[#16161A] border border-[#27272C] rounded-md text-sm text-white focus:outline-none focus:border-[#E10600]"
+                    />
+                    <input
+                      type="tel"
+                      placeholder="Teléfono / WhatsApp"
+                      value={clPhone}
+                      onChange={(e) => setClPhone(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-[#16161A] border border-[#27272C] rounded-md text-sm text-white focus:outline-none focus:border-[#E10600]"
+                    />
+                    <div className="grid grid-cols-2 gap-3">
+                      <select
+                        aria-label="Plan"
+                        value={clPlan}
+                        onChange={(e) => setClPlan(e.target.value as SubscriptionPlanId)}
+                        className="px-3 py-2.5 bg-[#16161A] border border-[#27272C] rounded-md text-xs text-white"
+                      >
+                        <option value="none">Sin plan</option>
+                        <option value="basic">Básico ($25)</option>
+                        <option value="pro">Pro ($40)</option>
+                        <option value="vip">VIP ($65)</option>
+                      </select>
+                      <select
+                        aria-label="Estado"
+                        value={clStatus}
+                        onChange={(e) => setClStatus(e.target.value as SubscriptionStatus)}
+                        className="px-3 py-2.5 bg-[#16161A] border border-[#27272C] rounded-md text-xs text-white"
+                      >
+                        <option value="active">Activa</option>
+                        <option value="inactive">Inactiva</option>
+                        <option value="past_due">Vencida</option>
+                      </select>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Objetivo (Hipertrofia, Fuerza, etc.)"
+                      value={clGoal}
+                      onChange={(e) => setClGoal(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-[#16161A] border border-[#27272C] rounded-md text-sm text-white focus:outline-none focus:border-[#E10600]"
+                    />
+
+                    <button
+                      type="submit"
+                      className="w-full py-3 bg-[#E10600] hover:bg-[#FF3B1F] text-white font-display text-sm font-semibold uppercase tracking-wider rounded-md inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" aria-hidden="true" />
+                      <span>{c.addClientTitle}</span>
+                    </button>
+                  </form>
+                )}
+
+                <div className={`${isAdmin ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-6`}>
                   <div className="space-y-3">
                     <h2 className="font-display text-2xl font-bold uppercase text-white">
                       Cuentas Registradas ({users.length})
                     </h2>
-                    {users.map((u) => (
-                      <div
-                        key={u.uid}
-                        className="bg-[#101012] border border-[#27272C] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <p className="font-display text-lg font-bold uppercase text-white truncate">
-                            {u.displayName}
-                          </p>
-                          <p className="text-xs text-[#D4D4D8] truncate">{u.email}</p>
-                        </div>
+                    {users.map((u) => {
+                      const currentRole = normalizeUserRole(u.role);
+                      const isOwnerAccount =
+                        u.email.trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+                      const assignable = canAssignUserRole({
+                        actorIsAdmin: isAdmin,
+                        actorUid: user?.uid,
+                        targetUid: u.uid,
+                        targetEmail: u.email,
+                        bootstrapAdminEmail: BOOTSTRAP_ADMIN_EMAIL,
+                      });
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            aria-label={`Plan de ${u.displayName}`}
-                            value={u.planId}
-                            onChange={(e) =>
-                              void handleUpdateUserPlan(
-                                u.uid,
-                                e.target.value as SubscriptionPlanId,
-                                u.subscriptionStatus
-                              )
-                            }
-                            className="bg-[#16161A] border border-[#27272C] rounded-md px-2.5 py-1.5 text-xs text-white"
-                          >
-                            <option value="none">Sin plan</option>
-                            <option value="basic">Básico</option>
-                            <option value="pro">Pro</option>
-                            <option value="vip">VIP</option>
-                          </select>
-                          <select
-                            aria-label={`Estado de ${u.displayName}`}
-                            value={u.subscriptionStatus}
-                            onChange={(e) =>
-                              void handleUpdateUserPlan(
-                                u.uid,
-                                u.planId,
-                                e.target.value as SubscriptionStatus
-                              )
-                            }
-                            className="bg-[#16161A] border border-[#27272C] rounded-md px-2.5 py-1.5 text-xs text-white"
-                          >
-                            <option value="inactive">Inactiva</option>
-                            <option value="active">Activa</option>
-                            <option value="past_due">Vencida</option>
-                          </select>
-                          {isBootstrapOwner && u.uid !== user?.uid && (
-                            <button
-                              type="button"
-                              onClick={() => void handleToggleAdminRole(u)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold border cursor-pointer ${
-                                u.role === 'admin'
-                                  ? 'bg-[#E10600] border-[#E10600] text-white'
-                                  : 'bg-[#16161A] border-[#27272C] hover:border-[#E10600] text-[#D4D4D8] hover:text-white'
-                              }`}
-                            >
-                              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>{u.role === 'admin' ? 'Admin' : 'Hacer Admin'}</span>
-                            </button>
+                      return (
+                        <div
+                          key={u.uid}
+                          className="bg-[#101012] border border-[#27272C] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-display text-lg font-bold uppercase text-white truncate">
+                                {u.displayName}
+                              </p>
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border ${
+                                  isOwnerAccount || currentRole === 'admin'
+                                    ? 'bg-[#E10600]/15 border-[#E10600]/45 text-[#FF3B1F]'
+                                    : currentRole === 'coach'
+                                      ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                                      : 'bg-[#16161A] border-[#27272C] text-[#D4D4D8]'
+                                }`}
+                              >
+                                {isOwnerAccount
+                                  ? c.roleLabels.owner
+                                  : c.roleLabels[currentRole]}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#D4D4D8] truncate">{u.email}</p>
+                          </div>
+
+                          {isAdmin ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                aria-label={`Plan de ${u.displayName}`}
+                                value={u.planId}
+                                onChange={(e) =>
+                                  void handleUpdateUserPlan(
+                                    u.uid,
+                                    e.target.value as SubscriptionPlanId,
+                                    u.subscriptionStatus
+                                  )
+                                }
+                                className="bg-[#16161A] border border-[#27272C] rounded-md px-2.5 py-1.5 min-h-[36px] text-xs text-white"
+                              >
+                                <option value="none">Sin plan</option>
+                                <option value="basic">Básico</option>
+                                <option value="pro">Pro</option>
+                                <option value="vip">VIP</option>
+                              </select>
+                              <select
+                                aria-label={`Estado de ${u.displayName}`}
+                                value={u.subscriptionStatus}
+                                onChange={(e) =>
+                                  void handleUpdateUserPlan(
+                                    u.uid,
+                                    u.planId,
+                                    e.target.value as SubscriptionStatus
+                                  )
+                                }
+                                className="bg-[#16161A] border border-[#27272C] rounded-md px-2.5 py-1.5 min-h-[36px] text-xs text-white"
+                              >
+                                <option value="inactive">Inactiva</option>
+                                <option value="active">Activa</option>
+                                <option value="past_due">Vencida</option>
+                              </select>
+                              {assignable && (
+                                <select
+                                  aria-label={`${c.assignRoleLabel} de ${u.displayName}`}
+                                  value={currentRole}
+                                  onChange={(e) =>
+                                    void handleChangeUserRole(u, e.target.value as UserRole)
+                                  }
+                                  className="bg-[#16161A] border border-[#E10600]/45 rounded-md px-2.5 py-1.5 min-h-[36px] text-xs font-semibold text-white"
+                                >
+                                  <option value="member">{c.roleLabels.member}</option>
+                                  <option value="coach">{c.roleLabels.coach}</option>
+                                  <option value="admin">{c.roleLabels.admin}</option>
+                                </select>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-[#D4D4D8]">
+                              <span className="px-2.5 py-1 bg-[#16161A] border border-[#27272C] rounded-md uppercase">
+                                {u.planId} · {u.subscriptionStatus}
+                              </span>
+                            </div>
                           )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {clients.length > 0 && (
@@ -1047,24 +1252,71 @@ export default function AdminClient() {
                               {cli.email} · {cli.planId.toUpperCase()} ({cli.subscriptionStatus})
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            aria-label={`${common.delete} ${cli.fullName}`}
-                            onClick={() => void deleteDoc(doc(db, 'clients', cli.id))}
-                            className="w-9 h-9 rounded-md bg-[#16161A] border border-[#27272C] hover:border-[#E10600] flex items-center justify-center text-[#D4D4D8] hover:text-[#FF3B1F] shrink-0 cursor-pointer"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              aria-label={`${common.delete} ${cli.fullName}`}
+                              onClick={() => void deleteDoc(doc(db, 'clients', cli.id))}
+                              className="w-9 h-9 rounded-md bg-[#16161A] border border-[#27272C] hover:border-[#E10600] flex items-center justify-center text-[#D4D4D8] hover:text-[#FF3B1F] shrink-0 cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
                   )}
+
+                  {/* Athlete Workouts Visibility (for Coaches and Admins) */}
+                  <div className="space-y-3">
+                    <h3 className="font-display text-xl font-bold uppercase text-white">
+                      {c.memberWorkoutsTitle} ({workouts.length})
+                    </h3>
+                    {workouts.length === 0 ? (
+                      <div className="bg-[#101012] border border-[#27272C] rounded-xl p-6 text-sm text-[#D4D4D8]">
+                        Aún no hay entrenamientos registrados por los atletas.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {workouts.slice(0, 12).map((w) => {
+                          const athlete = users.find((usr) => usr.uid === w.userId);
+                          return (
+                            <div
+                              key={w.id}
+                              className="bg-[#101012] border border-[#27272C] rounded-xl p-4 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="font-display text-base font-bold uppercase text-white truncate">
+                                  {w.title}
+                                </p>
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                                    w.completed
+                                      ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                      : 'bg-[#16161A] text-[#D4D4D8] border border-[#27272C]'
+                                  }`}
+                                >
+                                  {w.dayLabel}
+                                </span>
+                              </div>
+                              <p className="text-xs text-[#FF3B1F] font-medium truncate">
+                                {athlete?.displayName || w.userId} · {w.muscleGroup}
+                              </p>
+                              <p className="text-xs text-[#D4D4D8] tabular-nums">
+                                {w.sets} × {w.reps} @ {w.weightKg} kg
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* Tab 3: Send Tasks */}
-            {activeTab === 'tasks' && (
+            {/* Tab 3: Send Tasks (Admin & Coach) */}
+            {effectiveTab === 'tasks' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <form
                   onSubmit={handleAssignTask}
@@ -1172,8 +1424,8 @@ export default function AdminClient() {
               </div>
             )}
 
-            {/* Tab 4: Weekly Daily Diets */}
-            {activeTab === 'diets' && (
+            {/* Tab 4: Weekly Daily Diets (Admin & Coach) */}
+            {effectiveTab === 'diets' && (
               <form
                 onSubmit={handleSaveWeeklyDiet}
                 className="bg-[#101012] border border-[#27272C] rounded-xl p-5 sm:p-7 space-y-6"
@@ -1352,8 +1604,8 @@ export default function AdminClient() {
               </form>
             )}
 
-            {/* Tab 5: Store Catalog & Orders */}
-            {activeTab === 'store' && (
+            {/* Tab 5: Store Catalog & Orders (Admin Only) */}
+            {isAdmin && effectiveTab === 'store' && (
               <div className="space-y-8">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                   <form
@@ -1445,87 +1697,266 @@ export default function AdminClient() {
                       <h2 className="font-display text-2xl font-bold uppercase text-white">
                         Catálogo ({products.length})
                       </h2>
-                      {products.map((prod) => (
-                        <div
-                          key={prod.id}
-                          className="bg-[#101012] border border-[#27272C] rounded-xl p-4 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="font-display text-lg font-bold uppercase text-white truncate">
-                              {prod.name}
-                            </p>
-                            <p className="text-xs text-[#D4D4D8] tabular-nums">
-                              {formatCurrencyUsd(prod.priceUsd)} · Stock: {prod.stock} ·{' '}
-                              {prod.active ? common.active : common.inactive}
-                            </p>
+                      {products.map((prod) => {
+                        const isEditing = editingProductId === prod.id;
+                        return (
+                          <div
+                            key={prod.id}
+                            className="bg-[#101012] border border-[#27272C] rounded-xl p-4 space-y-4"
+                          >
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="font-display text-lg font-bold uppercase text-white truncate">
+                                  {prod.name}
+                                </p>
+                                <p className="text-xs text-[#D4D4D8] tabular-nums">
+                                  {formatCurrencyUsd(prod.priceUsd)} · Stock: {prod.stock} ·{' '}
+                                  {prod.active ? common.active : common.inactive}
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    isEditing
+                                      ? setEditingProductId(null)
+                                      : handleStartEditProduct(prod)
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] bg-[#16161A] hover:border-[#E10600] border border-[#27272C] rounded-md text-xs font-semibold text-white cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5 text-[#FF3B1F]" aria-hidden="true" />
+                                  <span>{isEditing ? common.cancel : c.editProductBtn}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void updateDoc(doc(db, 'products', prod.id), {
+                                      active: !prod.active,
+                                      updatedAt: serverTimestamp(),
+                                    })
+                                  }
+                                  className="px-3 py-1.5 min-h-[36px] bg-[#16161A] border border-[#27272C] rounded-md text-xs text-white cursor-pointer"
+                                >
+                                  {prod.active ? 'Pausar' : 'Activar'}
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`${common.delete} ${prod.name}`}
+                                  onClick={() => void deleteDoc(doc(db, 'products', prod.id))}
+                                  className="w-9 h-9 rounded-md bg-[#16161A] border border-[#27272C] hover:border-[#E10600] flex items-center justify-center text-[#D4D4D8] hover:text-[#FF3B1F] cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {isEditing && (
+                              <form
+                                onSubmit={handleSaveProductEdit}
+                                className="pt-4 border-t border-[#27272C] space-y-3"
+                              >
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <div>
+                                    <label className="block text-[11px] uppercase tracking-wider text-[#D4D4D8]/80 mb-1">
+                                      Nombre
+                                    </label>
+                                    <input
+                                      type="text"
+                                      required
+                                      maxLength={100}
+                                      value={editProdName}
+                                      onChange={(e) => setEditProdName(e.target.value)}
+                                      className="w-full px-3 py-2 bg-[#16161A] border border-[#27272C] rounded-md text-sm text-white focus:outline-none focus:border-[#E10600]"
+                                    />
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                      <label className="block text-[11px] uppercase tracking-wider text-[#D4D4D8]/80 mb-1">
+                                        Categoría
+                                      </label>
+                                      <select
+                                        aria-label="Editar categoría"
+                                        value={editProdCategory}
+                                        onChange={(e) =>
+                                          setEditProdCategory(e.target.value as StoreCategory)
+                                        }
+                                        className="w-full px-2.5 py-2 bg-[#16161A] border border-[#27272C] rounded-md text-xs text-white"
+                                      >
+                                        <option value="supplements">Suplementos</option>
+                                        <option value="gear">Equipamiento</option>
+                                        <option value="apparel">Indumentaria</option>
+                                      </select>
+                                    </div>
+                                    <div>
+                                      <label className="block text-[11px] uppercase tracking-wider text-[#D4D4D8]/80 mb-1">
+                                        Imagen
+                                      </label>
+                                      <select
+                                        aria-label="Editar imagen"
+                                        value={editProdImageKey}
+                                        onChange={(e) =>
+                                          setEditProdImageKey(e.target.value as StoreImageKey)
+                                        }
+                                        className="w-full px-2.5 py-2 bg-[#16161A] border border-[#27272C] rounded-md text-xs text-white"
+                                      >
+                                        <option value="whey">Whey</option>
+                                        <option value="belt">Cinturón</option>
+                                        <option value="hoodie">Hoodie</option>
+                                        <option value="shaker">Shaker</option>
+                                      </select>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-3">
+                                  <div>
+                                    <label className="block text-[11px] uppercase tracking-wider text-[#D4D4D8]/80 mb-1">
+                                      Precio USD
+                                    </label>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      min={0.5}
+                                      max={10000}
+                                      required
+                                      value={editProdPrice}
+                                      onChange={(e) => setEditProdPrice(e.target.value)}
+                                      className="w-full px-3 py-2 bg-[#16161A] border border-[#27272C] rounded-md text-sm text-white tabular-nums"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] uppercase tracking-wider text-[#D4D4D8]/80 mb-1">
+                                      Stock
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={10000}
+                                      required
+                                      value={editProdStock}
+                                      onChange={(e) => setEditProdStock(e.target.value)}
+                                      className="w-full px-3 py-2 bg-[#16161A] border border-[#27272C] rounded-md text-sm text-white tabular-nums"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="block text-[11px] uppercase tracking-wider text-[#D4D4D8]/80 mb-1">
+                                    Descripción
+                                  </label>
+                                  <textarea
+                                    rows={2}
+                                    required
+                                    maxLength={400}
+                                    value={editProdDesc}
+                                    onChange={(e) => setEditProdDesc(e.target.value)}
+                                    className="w-full px-3 py-2 bg-[#16161A] border border-[#27272C] rounded-md text-sm text-white focus:outline-none focus:border-[#E10600]"
+                                  />
+                                </div>
+
+                                {editProdError && (
+                                  <p role="alert" className="text-xs text-[#FF3B1F]">
+                                    {editProdError}
+                                  </p>
+                                )}
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="submit"
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] bg-[#E10600] hover:bg-[#FF3B1F] text-white font-display text-xs font-semibold uppercase tracking-wider rounded-md cursor-pointer"
+                                  >
+                                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>{c.saveProductBtn}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingProductId(null);
+                                      setEditProdError(null);
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] bg-[#16161A] border border-[#27272C] text-xs font-semibold uppercase tracking-wider text-[#D4D4D8] hover:text-white rounded-md cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>{common.cancel}</span>
+                                  </button>
+                                </div>
+                              </form>
+                            )}
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void updateDoc(doc(db, 'products', prod.id), {
-                                  active: !prod.active,
-                                  updatedAt: serverTimestamp(),
-                                })
-                              }
-                              className="px-3 py-1.5 bg-[#16161A] border border-[#27272C] rounded-md text-xs text-white cursor-pointer"
-                            >
-                              {prod.active ? 'Pausar' : 'Activar'}
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`${common.delete} ${prod.name}`}
-                              onClick={() => void deleteDoc(doc(db, 'products', prod.id))}
-                              className="w-9 h-9 rounded-md bg-[#16161A] border border-[#27272C] hover:border-[#E10600] flex items-center justify-center text-[#D4D4D8] hover:text-[#FF3B1F] cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     <div className="space-y-3">
                       <h2 className="font-display text-2xl font-bold uppercase text-white">
                         {c.ordersTitle} ({orders.length})
                       </h2>
-                      {orders.map((ord) => (
-                        <div
-                          key={ord.id}
-                          className="bg-[#101012] border border-[#27272C] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                        >
-                          <div className="space-y-1 min-w-0">
-                            <p className="font-semibold text-sm text-white truncate">
-                              {ord.userName} ({ord.userEmail})
-                            </p>
-                            <p className="text-xs text-[#D4D4D8] tabular-nums">
-                              {ord.items.map((i) => `${i.qty}x ${i.name}`).join(', ')} —{' '}
-                              <strong className="text-white">{formatCurrencyUsd(ord.totalUsd)}</strong>
-                            </p>
-                          </div>
-                          <select
-                            aria-label={`Estado pedido ${ord.id}`}
-                            value={ord.status}
-                            onChange={(e) =>
-                              void handleOrderStatusChange(ord.id, e.target.value as OrderStatus)
-                            }
-                            className="bg-[#16161A] border border-[#27272C] rounded-md px-3 py-2 text-xs text-white shrink-0"
+                      {orders.map((ord) => {
+                        const dispatchSummary = getOrderDispatchSummary(ord.items);
+                        return (
+                          <div
+                            key={ord.id}
+                            className="bg-[#101012] border border-[#27272C] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                           >
-                            <option value="paid">{pCopy.orderStatuses.paid}</option>
-                            <option value="preparing">{pCopy.orderStatuses.preparing}</option>
-                            <option value="ready">{pCopy.orderStatuses.ready}</option>
-                            <option value="delivered">{pCopy.orderStatuses.delivered}</option>
-                          </select>
-                        </div>
-                      ))}
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="font-semibold text-sm text-white truncate">
+                                  {ord.userName} ({ord.userEmail})
+                                </p>
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase tracking-wider tabular-nums ${
+                                    dispatchSummary.allDispatched
+                                      ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                      : 'bg-[#16161A] text-[#D4D4D8] border border-[#27272C]'
+                                  }`}
+                                >
+                                  {dispatchSummary.dispatchedLines}/{dispatchSummary.totalLines}{' '}
+                                  {c.dispatchedBadge}
+                                </span>
+                              </div>
+                              <p className="text-xs text-[#D4D4D8] tabular-nums">
+                                {ord.items.map((i) => `${i.qty}x ${i.name}`).join(', ')} —{' '}
+                                <strong className="text-white">
+                                  {formatCurrencyUsd(ord.totalUsd)}
+                                </strong>
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                              <select
+                                aria-label={`Estado pedido ${ord.id}`}
+                                value={ord.status}
+                                onChange={(e) =>
+                                  void handleOrderStatusChange(
+                                    ord.id,
+                                    e.target.value as OrderStatus
+                                  )
+                                }
+                                className="bg-[#16161A] border border-[#27272C] rounded-md px-3 py-2 min-h-[38px] text-xs text-white"
+                              >
+                                <option value="paid">{pCopy.orderStatuses.paid}</option>
+                                <option value="preparing">{pCopy.orderStatuses.preparing}</option>
+                                <option value="ready">{pCopy.orderStatuses.ready}</option>
+                                <option value="delivered">{pCopy.orderStatuses.delivered}</option>
+                              </select>
+                              <Link
+                                href={`/admin/pedidos/${ord.id}`}
+                                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] bg-[#E10600] hover:bg-[#FF3B1F] text-white font-display text-xs font-semibold uppercase tracking-wider rounded-md whitespace-nowrap"
+                              >
+                                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{c.viewDetailBtn}</span>
+                              </Link>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Tab 6: Gmail Outbox & Manual Dispatch */}
-            {activeTab === 'gmail' && (
+            {/* Tab 6: Gmail Outbox & Manual Dispatch (Admin Only) */}
+            {isAdmin && effectiveTab === 'gmail' && (
               <div className="space-y-6">
                 <div className="bg-[#101012] border border-[#27272C] rounded-xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                   <div className="flex-1 max-w-md">

@@ -7,17 +7,27 @@ import { LANGUAGE_OPTIONS, type GymTranslation, type Language } from '@/lib/gym-
 import { PLATFORM_COPY } from '@/lib/platform-i18n';
 import { useFirebase } from './FirebaseProvider';
 import DankoLogo from './DankoLogo';
+import { EditableText } from './VisualEditorControls';
 
 interface NavbarProps {
   t: GymTranslation['nav'];
   language: Language;
   onLanguageChange: (lang: Language) => void;
   onJoinClick: () => void;
+  editMode?: boolean;
+  onTextChange?: (key: string, value: string) => void;
 }
 
-export default function Navbar({ t, language, onLanguageChange, onJoinClick }: NavbarProps) {
+export default function Navbar({
+  t,
+  language,
+  onLanguageChange,
+  onJoinClick,
+  editMode = false,
+  onTextChange,
+}: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { user, isAdmin } = useFirebase();
+  const { user, isAdmin, isCoach, isStaff } = useFirebase();
   const pCopy = PLATFORM_COPY[language].common;
 
   useEffect(() => {
@@ -31,12 +41,18 @@ export default function Navbar({ t, language, onLanguageChange, onJoinClick }: N
   }, []);
 
   const navLinks = [
-    { href: '#inicio', label: t.home },
-    { href: '#programas', label: t.programs },
-    { href: '#membresias', label: t.memberships },
-    { href: '#horarios', label: t.schedule },
-    { href: '#contacto', label: t.contact },
+    { href: '#inicio', label: t.home, key: 'nav.home' },
+    { href: '#programas', label: t.programs, key: 'nav.programs' },
+    { href: '#membresias', label: t.memberships, key: 'nav.memberships' },
+    { href: '#horarios', label: t.schedule, key: 'nav.schedule' },
+    { href: '#contacto', label: t.contact, key: 'nav.contact' },
   ];
+
+  const handleText = (key: string, val: string) => {
+    onTextChange?.(key, val);
+  };
+
+  const staffLabel = isAdmin ? pCopy.admin : isCoach ? pCopy.coachNav : pCopy.portal;
 
   return (
     <header className="fixed top-0 inset-x-0 z-50 bg-[#050505]/92 backdrop-blur-md border-b border-[#27272C]">
@@ -53,16 +69,29 @@ export default function Navbar({ t, language, onLanguageChange, onJoinClick }: N
         </a>
 
         {/* Navigation Links */}
-        <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-5 xl:gap-7">
-          {navLinks.map((link) => (
-            <a
-              key={link.href}
-              href={link.href}
-              className="text-sm font-medium text-[#D4D4D8] hover:text-white relative py-1 transition-colors duration-150 whitespace-nowrap shrink-0 after:content-[''] after:absolute after:left-0 after:bottom-0 after:w-0 after:h-[2px] after:bg-[#E10600] hover:after:w-full after:transition-all after:duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E10600] rounded-sm"
-            >
-              {link.label}
-            </a>
-          ))}
+        <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-4 xl:gap-6">
+          {navLinks.map((link) =>
+            editMode ? (
+              <div key={link.href} className="w-24">
+                <EditableText
+                  editMode={true}
+                  value={link.label}
+                  textKey={link.key}
+                  onChange={handleText}
+                  inputClassName="text-xs font-medium text-center py-1"
+                  maxLength={40}
+                />
+              </div>
+            ) : (
+              <a
+                key={link.href}
+                href={link.href}
+                className="text-sm font-medium text-[#D4D4D8] hover:text-white relative py-1 transition-colors duration-150 whitespace-nowrap shrink-0 after:content-[''] after:absolute after:left-0 after:bottom-0 after:w-0 after:h-[2px] after:bg-[#E10600] hover:after:w-full after:transition-all after:duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E10600] rounded-sm"
+              >
+                {link.label}
+              </a>
+            )
+          )}
         </nav>
 
         {/* Actions Zone */}
@@ -95,24 +124,37 @@ export default function Navbar({ t, language, onLanguageChange, onJoinClick }: N
           </Link>
 
           <Link
-            href={user ? (isAdmin ? '/admin' : '/portal') : '/acceso'}
+            href={user ? (isStaff ? '/admin' : '/portal') : '/acceso'}
             className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold uppercase tracking-wider text-white border border-[#27272C] hover:border-[#E10600] bg-[#101012] rounded-md transition-colors whitespace-nowrap shrink-0"
           >
-            {isAdmin ? (
+            {isStaff ? (
               <ShieldCheck className="w-3.5 h-3.5 text-[#FF3B1F]" aria-hidden="true" />
             ) : (
               <User className="w-3.5 h-3.5 text-[#FF3B1F]" aria-hidden="true" />
             )}
-            <span>{user ? (isAdmin ? pCopy.admin : pCopy.portal) : pCopy.login}</span>
+            <span>{user ? staffLabel : pCopy.login}</span>
           </Link>
 
-          <button
-            type="button"
-            onClick={onJoinClick}
-            className="hidden sm:inline-flex items-center justify-center px-4 py-2 min-h-[40px] bg-[#E10600] hover:bg-[#FF3B1F] text-white font-display text-sm font-semibold uppercase tracking-wider rounded-md shadow-[0_0_20px_rgba(225,6,0,0.35)] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-          >
-            {t.joinCta}
-          </button>
+          {editMode ? (
+            <div className="hidden sm:block w-32">
+              <EditableText
+                editMode={true}
+                value={t.joinCta}
+                textKey="nav.joinCta"
+                onChange={handleText}
+                inputClassName="text-xs font-display font-semibold uppercase text-center bg-[#E10600]/30"
+                maxLength={40}
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onJoinClick}
+              className="hidden sm:inline-flex items-center justify-center px-4 py-2 min-h-[40px] bg-[#E10600] hover:bg-[#FF3B1F] text-white font-display text-sm font-semibold uppercase tracking-wider rounded-md shadow-[0_0_20px_rgba(225,6,0,0.35)] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              {t.joinCta}
+            </button>
+          )}
 
           <button
             type="button"
@@ -166,7 +208,7 @@ export default function Navbar({ t, language, onLanguageChange, onJoinClick }: N
               onClick={() => setMobileOpen(false)}
               className="py-2.5 px-2 bg-[#16161A] border border-[#27272C] rounded-md text-xs font-semibold text-white"
             >
-              {pCopy.admin}
+              {isCoach ? pCopy.coachNav : pCopy.admin}
             </Link>
           </div>
 

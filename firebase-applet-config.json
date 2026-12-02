@@ -1,11 +1,12 @@
 {
-  "projectId": "gen-lang-client-0498671189",
-  "appId": "1:992897656881:web:6152140482557a0524cd10",
-  "apiKey": "AIzaSyD-SgN9EzBxpizdBkpID5GN6mPC0wY15FI",
-  "authDomain": "gen-lang-client-0498671189.firebaseapp.com",
-  "storageBucket": "gen-lang-client-0498671189.firebasestorage.app",
-  "messagingSenderId": "992897656881",
+  "projectId": "storied-advice-vggh3",
+  "appId": "1:94051076374:web:9783cb26e77c3d14422837",
+  "apiKey": "AIzaSyCBmzeO3Safs3Oo15wNsXgxE1NiHDOYroU",
+  "authDomain": "storied-advice-vggh3.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-dankogymfitnessc-99781a8b-22db-44c6-b50b-b44c0f029488",
+  "storageBucket": "storied-advice-vggh3.firebasestorage.app",
+  "messagingSenderId": "94051076374",
   "measurementId": "",
-  "oAuthClientId": "992897656881-fk6fmrmo55h4rdre2444ce8e22rp7b6a.apps.googleusercontent.com",
+  "oAuthClientId": "94051076374-4sfv6cp10280gg1q27co9n39jk4ele6b.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

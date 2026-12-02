@@ -51,6 +51,8 @@ interface FirebaseContextValue {
   user: User | null;
   profile: UserProfile | null;
   isAdmin: boolean;
+  isCoach: boolean;
+  isStaff: boolean;
   authReady: boolean;
   gmailConnected: boolean;
   gmailToken: string | null;
@@ -85,6 +87,7 @@ export default function FirebaseProvider({ children }: { children: React.ReactNo
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isAdminDoc, setIsAdminDoc] = useState(false);
+  const [isCoachDoc, setIsCoachDoc] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [gmailToken, setGmailToken] = useState<string | null>(null);
 
@@ -174,6 +177,7 @@ export default function FirebaseProvider({ children }: { children: React.ReactNo
       if (!currentUser) {
         setProfile(null);
         setIsAdminDoc(false);
+        setIsCoachDoc(false);
         clearCachedGmailToken();
         setGmailToken(null);
         setAuthReady(true);
@@ -221,9 +225,21 @@ export default function FirebaseProvider({ children }: { children: React.ReactNo
       }
     );
 
+    const coachRef = doc(db, 'coaches', user.uid);
+    const unsubCoach = onSnapshot(
+      coachRef,
+      (snap) => {
+        setIsCoachDoc(snap.exists());
+      },
+      () => {
+        setIsCoachDoc(false);
+      }
+    );
+
     return () => {
       unsubProfile();
       unsubAdmin();
+      unsubCoach();
     };
   }, [user, ensureUserProfile]);
 
@@ -317,7 +333,9 @@ export default function FirebaseProvider({ children }: { children: React.ReactNo
     Boolean(user?.emailVerified) &&
     user?.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
 
-  const isAdmin = isBootstrapAdmin || isAdminDoc || profile?.role === 'admin';
+  const isAdmin = isBootstrapAdmin || isAdminDoc;
+  const isCoach = !isAdmin && isCoachDoc;
+  const isStaff = isAdmin || isCoach;
 
   // Suppress unused import lint if googleProvider is kept exported in lib/firebase.ts
   void googleProvider;
@@ -328,6 +346,8 @@ export default function FirebaseProvider({ children }: { children: React.ReactNo
         user,
         profile,
         isAdmin,
+        isCoach,
+        isStaff,
         authReady,
         gmailConnected: Boolean(gmailToken),
         gmailToken,

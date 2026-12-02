@@ -1,4 +1,5 @@
-export type UserRole = 'member' | 'admin';
+export type UserRole = 'member' | 'coach' | 'admin';
+export type AdminTab = 'overview' | 'clients' | 'tasks' | 'diets' | 'store' | 'gmail';
 export type SubscriptionPlanId = 'none' | 'basic' | 'pro' | 'vip';
 export type PaidPlanId = 'basic' | 'pro' | 'vip';
 export type SubscriptionStatus = 'inactive' | 'active' | 'past_due';
@@ -111,6 +112,7 @@ export interface OrderItem {
   name: string;
   qty: number;
   priceUsd: number;
+  dispatched?: boolean;
 }
 
 export interface StoreOrder {
@@ -124,6 +126,7 @@ export interface StoreOrder {
   paymentId: string;
   cardLast4: string;
   status: OrderStatus;
+  dispatchNotes?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

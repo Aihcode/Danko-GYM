@@ -18,11 +18,12 @@ export default function PlatformNav({
   language,
   onLanguageChange,
 }: PlatformNavProps) {
-  const { user, isAdmin, logout } = useFirebase();
+  const { user, isAdmin, isCoach, isStaff, logout } = useFirebase();
   const c = PLATFORM_COPY[language].common;
+  const staffLabel = isCoach && !isAdmin ? c.coachNav : c.admin;
 
   return (
-    <header className="sticky top-0 z-40 bg-[#050505]/95 backdrop-blur-md border-b border-[#27272C]">
+    <header className="sticky top-0 z-40 bg-[#050505]/95 backdrop-blur-md border-b border-[#27272C] print:hidden">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
         <Link
           href="/"
@@ -66,7 +67,7 @@ export default function PlatformNav({
             }`}
           >
             <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-            <span>{c.admin}</span>
+            <span>{staffLabel}</span>
           </Link>
         </nav>
 
@@ -132,12 +133,12 @@ export default function PlatformNav({
           className={
             activeRoute === 'admin'
               ? 'text-[#FF3B1F] py-1'
-              : isAdmin
+              : isStaff
                 ? 'text-white py-1'
                 : 'text-[#D4D4D8] py-1'
           }
         >
-          {c.admin}
+          {staffLabel}
         </Link>
       </div>
     </header>

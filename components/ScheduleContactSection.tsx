@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CheckCircle2, Clock, Mail, MapPin, Phone, RotateCcw, Send } from 'lucide-react';
+import { CheckCircle2, RotateCcw } from 'lucide-react';
 import { enqueueEmailNotification } from '@/lib/gmail';
 import {
   getPlanDisplayLabel,
@@ -13,6 +13,9 @@ import {
   type Language,
   type PlanId,
 } from '@/lib/gym-data';
+import type { LandingIconKey, SiteIconSlot } from '@/lib/site-content';
+import SiteIcon from './SiteIcon';
+import { EditableText } from './VisualEditorControls';
 
 interface ScheduleContactSectionProps {
   t: GymTranslation['scheduleContact'];
@@ -21,6 +24,10 @@ interface ScheduleContactSectionProps {
   selectedPlan: PlanId;
   prefill: { nonce: number; text: string };
   onPlanChange: (plan: PlanId) => void;
+  editMode: boolean;
+  getIconKey: (slot: SiteIconSlot) => LandingIconKey;
+  onTextChange: (key: string, value: string) => void;
+  onPickIcon: (slot: SiteIconSlot) => void;
 }
 
 export default function ScheduleContactSection({
@@ -30,6 +37,10 @@ export default function ScheduleContactSection({
   selectedPlan,
   prefill,
   onPlanChange,
+  editMode,
+  getIconKey,
+  onTextChange,
+  onPickIcon,
 }: ScheduleContactSectionProps) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -96,14 +107,32 @@ export default function ScheduleContactSection({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
           <p className="text-xs font-semibold tracking-[0.22em] uppercase text-[#FF3B1F]">
-            {t.sectionKicker}
+            <EditableText
+              editMode={editMode}
+              value={t.sectionKicker}
+              textKey="scheduleContact.sectionKicker"
+              onChange={onTextChange}
+              inputClassName="text-xs font-semibold tracking-[0.2em] uppercase text-[#FF3B1F]"
+            />
           </p>
           <h2 className="mt-3 font-display text-3xl sm:text-4xl lg:text-5xl font-bold uppercase tracking-tight text-white text-balance">
-            {t.sectionTitle}
+            <EditableText
+              editMode={editMode}
+              value={t.sectionTitle}
+              textKey="scheduleContact.sectionTitle"
+              onChange={onTextChange}
+              inputClassName="font-display text-2xl sm:text-3xl font-bold uppercase"
+            />
           </h2>
-          <p className="mt-4 text-base text-[#D4D4D8] leading-relaxed">
-            {t.sectionSubtitle}
-          </p>
+          <div className="mt-4 text-base text-[#D4D4D8] leading-relaxed">
+            <EditableText
+              editMode={editMode}
+              value={t.sectionSubtitle}
+              textKey="scheduleContact.sectionSubtitle"
+              onChange={onTextChange}
+              multiline
+            />
+          </div>
         </div>
 
         <div className="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -111,18 +140,49 @@ export default function ScheduleContactSection({
           <div className="lg:col-span-5 space-y-6">
             <div className="bg-[#101012] border border-[#27272C] rounded-xl p-6 sm:p-7">
               <div className="flex items-center gap-3">
-                <Clock className="w-5 h-5 text-[#FF3B1F]" aria-hidden="true" />
-                <h3 className="font-display text-xl font-bold uppercase tracking-wide text-white">
-                  {t.hoursTitle}
+                {editMode ? (
+                  <button
+                    type="button"
+                    onClick={() => onPickIcon('hoursClock')}
+                    title="Cambiar icono de horarios"
+                    className="p-1.5 rounded bg-[#16161A] border border-dashed border-[#FF3B1F] cursor-pointer"
+                  >
+                    <SiteIcon iconKey={getIconKey('hoursClock')} className="w-5 h-5 text-[#FF3B1F]" />
+                  </button>
+                ) : (
+                  <SiteIcon iconKey={getIconKey('hoursClock')} className="w-5 h-5 text-[#FF3B1F]" />
+                )}
+                <h3 className="font-display text-xl font-bold uppercase tracking-wide text-white flex-1">
+                  <EditableText
+                    editMode={editMode}
+                    value={t.hoursTitle}
+                    textKey="scheduleContact.hoursTitle"
+                    onChange={onTextChange}
+                    inputClassName="font-display text-lg font-bold uppercase"
+                  />
                 </h3>
               </div>
 
               <dl className="mt-5 divide-y divide-[#27272C]">
-                {t.hoursRows.map((row) => (
-                  <div key={row.days} className="py-3.5 flex items-center justify-between gap-4">
-                    <dt className="text-sm text-[#D4D4D8]">{row.days}</dt>
+                {t.hoursRows.map((row, idx) => (
+                  <div key={`hour-${idx}`} className="py-3.5 flex items-center justify-between gap-4">
+                    <dt className="text-sm text-[#D4D4D8] flex-1">
+                      <EditableText
+                        editMode={editMode}
+                        value={row.days}
+                        textKey={`scheduleContact.hoursRows.${idx}.days`}
+                        onChange={onTextChange}
+                        inputClassName="text-sm"
+                      />
+                    </dt>
                     <dd className="text-sm font-semibold text-white tabular-nums whitespace-nowrap">
-                      {row.hours}
+                      <EditableText
+                        editMode={editMode}
+                        value={row.hours}
+                        textKey={`scheduleContact.hoursRows.${idx}.hours`}
+                        onChange={onTextChange}
+                        inputClassName="text-sm font-semibold w-40"
+                      />
                     </dd>
                   </div>
                 ))}
@@ -131,48 +191,141 @@ export default function ScheduleContactSection({
 
             <div className="bg-[#101012] border border-[#27272C] rounded-xl p-6 sm:p-7 space-y-5">
               <h3 className="font-display text-xl font-bold uppercase tracking-wide text-white">
-                {t.locationTitle}
+                <EditableText
+                  editMode={editMode}
+                  value={t.locationTitle}
+                  textKey="scheduleContact.locationTitle"
+                  onChange={onTextChange}
+                  inputClassName="font-display text-lg font-bold uppercase"
+                />
               </h3>
 
               <div className="space-y-4 text-sm">
                 <div className="flex items-start gap-3">
-                  <MapPin className="w-4 h-4 text-[#FF3B1F] mt-1 shrink-0" aria-hidden="true" />
-                  <div>
+                  {editMode ? (
+                    <button
+                      type="button"
+                      onClick={() => onPickIcon('contactAddress')}
+                      title="Cambiar icono de dirección"
+                      className="p-1 rounded bg-[#16161A] border border-dashed border-[#FF3B1F] cursor-pointer mt-0.5"
+                    >
+                      <SiteIcon iconKey={getIconKey('contactAddress')} className="w-4 h-4 text-[#FF3B1F]" />
+                    </button>
+                  ) : (
+                    <SiteIcon iconKey={getIconKey('contactAddress')} className="w-4 h-4 text-[#FF3B1F] mt-1 shrink-0" />
+                  )}
+                  <div className="flex-1">
                     <p className="text-xs uppercase tracking-wider text-[#D4D4D8]/70">
-                      {t.addressLabel}
+                      <EditableText
+                        editMode={editMode}
+                        value={t.addressLabel}
+                        textKey="scheduleContact.addressLabel"
+                        onChange={onTextChange}
+                        inputClassName="text-xs uppercase"
+                      />
                     </p>
-                    <p className="mt-0.5 text-white font-medium">{t.addressValue}</p>
+                    <p className="mt-0.5 text-white font-medium">
+                      <EditableText
+                        editMode={editMode}
+                        value={t.addressValue}
+                        textKey="scheduleContact.addressValue"
+                        onChange={onTextChange}
+                        inputClassName="text-sm font-medium"
+                      />
+                    </p>
                   </div>
                 </div>
 
                 <div className="flex items-start gap-3">
-                  <Phone className="w-4 h-4 text-[#FF3B1F] mt-1 shrink-0" aria-hidden="true" />
-                  <div>
+                  {editMode ? (
+                    <button
+                      type="button"
+                      onClick={() => onPickIcon('contactPhone')}
+                      title="Cambiar icono de teléfono"
+                      className="p-1 rounded bg-[#16161A] border border-dashed border-[#FF3B1F] cursor-pointer mt-0.5"
+                    >
+                      <SiteIcon iconKey={getIconKey('contactPhone')} className="w-4 h-4 text-[#FF3B1F]" />
+                    </button>
+                  ) : (
+                    <SiteIcon iconKey={getIconKey('contactPhone')} className="w-4 h-4 text-[#FF3B1F] mt-1 shrink-0" />
+                  )}
+                  <div className="flex-1">
                     <p className="text-xs uppercase tracking-wider text-[#D4D4D8]/70">
-                      {t.phoneLabel}
+                      <EditableText
+                        editMode={editMode}
+                        value={t.phoneLabel}
+                        textKey="scheduleContact.phoneLabel"
+                        onChange={onTextChange}
+                        inputClassName="text-xs uppercase"
+                      />
                     </p>
-                    <p className="mt-0.5 text-white font-medium tabular-nums">{t.phoneValue}</p>
+                    <p className="mt-0.5 text-white font-medium tabular-nums">
+                      <EditableText
+                        editMode={editMode}
+                        value={t.phoneValue}
+                        textKey="scheduleContact.phoneValue"
+                        onChange={onTextChange}
+                        inputClassName="text-sm font-medium"
+                      />
+                    </p>
                   </div>
                 </div>
 
                 <div className="flex items-start gap-3">
-                  <Mail className="w-4 h-4 text-[#FF3B1F] mt-1 shrink-0" aria-hidden="true" />
-                  <div>
+                  {editMode ? (
+                    <button
+                      type="button"
+                      onClick={() => onPickIcon('contactEmail')}
+                      title="Cambiar icono de correo"
+                      className="p-1 rounded bg-[#16161A] border border-dashed border-[#FF3B1F] cursor-pointer mt-0.5"
+                    >
+                      <SiteIcon iconKey={getIconKey('contactEmail')} className="w-4 h-4 text-[#FF3B1F]" />
+                    </button>
+                  ) : (
+                    <SiteIcon iconKey={getIconKey('contactEmail')} className="w-4 h-4 text-[#FF3B1F] mt-1 shrink-0" />
+                  )}
+                  <div className="flex-1">
                     <p className="text-xs uppercase tracking-wider text-[#D4D4D8]/70">
-                      {t.emailLabel}
+                      <EditableText
+                        editMode={editMode}
+                        value={t.emailLabel}
+                        textKey="scheduleContact.emailLabel"
+                        onChange={onTextChange}
+                        inputClassName="text-xs uppercase"
+                      />
                     </p>
-                    <p className="mt-0.5 text-white font-medium">{t.emailValue}</p>
+                    <p className="mt-0.5 text-white font-medium">
+                      <EditableText
+                        editMode={editMode}
+                        value={t.emailValue}
+                        textKey="scheduleContact.emailValue"
+                        onChange={onTextChange}
+                        inputClassName="text-sm font-medium"
+                      />
+                    </p>
                   </div>
                 </div>
               </div>
 
               <div className="pt-4 border-t border-[#27272C]">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#FF3B1F]">
-                  {t.trialBannerTitle}
+                  <EditableText
+                    editMode={editMode}
+                    value={t.trialBannerTitle}
+                    textKey="scheduleContact.trialBannerTitle"
+                    onChange={onTextChange}
+                    inputClassName="text-xs font-semibold uppercase text-[#FF3B1F]"
+                  />
                 </p>
-                <p className="mt-1.5 text-sm text-[#D4D4D8] leading-relaxed">
-                  {t.trialBannerDesc}
-                </p>
+                <div className="mt-1.5 text-sm text-[#D4D4D8] leading-relaxed">
+                  <EditableText
+                    editMode={editMode}
+                    value={t.trialBannerDesc}
+                    textKey="scheduleContact.trialBannerDesc"
+                    onChange={onTextChange}
+                    multiline
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -243,9 +396,23 @@ export default function ScheduleContactSection({
                 <form onSubmit={handleSubmit} noValidate className="space-y-5">
                   <div>
                     <h3 className="font-display text-2xl sm:text-3xl font-bold uppercase tracking-wide text-white">
-                      {t.formTitle}
+                      <EditableText
+                        editMode={editMode}
+                        value={t.formTitle}
+                        textKey="scheduleContact.formTitle"
+                        onChange={onTextChange}
+                        inputClassName="font-display text-xl font-bold uppercase"
+                      />
                     </h3>
-                    <p className="mt-1.5 text-sm text-[#D4D4D8]">{t.formSubtitle}</p>
+                    <div className="mt-1.5 text-sm text-[#D4D4D8]">
+                      <EditableText
+                        editMode={editMode}
+                        value={t.formSubtitle}
+                        textKey="scheduleContact.formSubtitle"
+                        onChange={onTextChange}
+                        inputClassName="text-sm"
+                      />
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -367,13 +534,36 @@ export default function ScheduleContactSection({
                     )}
                   </div>
 
-                  <button
-                    type="submit"
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-8 py-3.5 min-h-[48px] bg-[#E10600] hover:bg-[#FF3B1F] text-white font-display text-base font-semibold uppercase tracking-wider rounded-md shadow-[0_0_24px_rgba(225,6,0,0.35)] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                  >
-                    <Send className="w-4 h-4" aria-hidden="true" />
-                    <span>{t.submitCta}</span>
-                  </button>
+                  {editMode ? (
+                    <div className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#E10600]/80 rounded-md border border-dashed border-white/60">
+                      <button
+                        type="button"
+                        onClick={() => onPickIcon('contactSubmit')}
+                        title="Cambiar icono de enviar"
+                        className="p-1.5 rounded bg-[#050505]/70 border border-white/40 cursor-pointer"
+                      >
+                        <SiteIcon iconKey={getIconKey('contactSubmit')} className="w-4 h-4 text-white" />
+                      </button>
+                      <div className="w-44">
+                        <EditableText
+                          editMode={true}
+                          value={t.submitCta}
+                          textKey="scheduleContact.submitCta"
+                          onChange={onTextChange}
+                          inputClassName="font-display text-sm font-semibold uppercase"
+                          maxLength={50}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="submit"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-8 py-3.5 min-h-[48px] bg-[#E10600] hover:bg-[#FF3B1F] text-white font-display text-base font-semibold uppercase tracking-wider rounded-md shadow-[0_0_24px_rgba(225,6,0,0.35)] transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                    >
+                      <SiteIcon iconKey={getIconKey('contactSubmit')} className="w-4 h-4" />
+                      <span>{t.submitCta}</span>
+                    </button>
+                  )}
                 </form>
               )}
             </div>

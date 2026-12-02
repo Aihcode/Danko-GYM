@@ -28,6 +28,8 @@ export default function AuthPageClient() {
   const {
     user,
     isAdmin,
+    isCoach,
+    isStaff,
     authReady,
     signInWithGoogle,
     signInWithFacebook,
@@ -50,9 +52,9 @@ export default function AuthPageClient() {
 
   useEffect(() => {
     if (authReady && user?.emailVerified) {
-      router.replace(isAdmin ? '/admin' : '/portal');
+      router.replace(isStaff ? '/admin' : '/portal');
     }
-  }, [authReady, user, isAdmin, router]);
+  }, [authReady, user, isStaff, router]);
 
   const formatAuthError = (err: unknown): string => {
     const raw = err instanceof Error ? err.message : String(err);
@@ -165,13 +167,13 @@ export default function AuthPageClient() {
                   <span>{common.portal}</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
-                {isAdmin && (
+                {isStaff && (
                   <Link
                     href="/admin"
                     className="inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#16161A] border border-[#27272C] hover:border-[#E10600] text-white font-display text-sm font-semibold uppercase tracking-wider rounded-md"
                   >
                     <ShieldCheck className="w-4 h-4 text-[#FF3B1F]" aria-hidden="true" />
-                    <span>{common.admin}</span>
+                    <span>{isCoach && !isAdmin ? common.coachNav : common.admin}</span>
                   </Link>
                 )}
               </div>

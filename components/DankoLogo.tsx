@@ -7,6 +7,9 @@ interface DankoLogoProps {
   alt?: string;
 }
 
+const CLIENT_LOGO_SRC =
+  '/assets/aistudio/Gemini_Generated_Image_8lpopq8lpopq8lpo_cc2ee55b.jpeg';
+
 export default function DankoLogo({
   variant = 'nav',
   alt = 'DANKO GYM - Fitness Center Logo',
@@ -20,7 +23,7 @@ export default function DankoLogo({
         />
         <div className="relative w-64 h-64 sm:w-72 sm:h-72 md:w-80 md:h-80 rounded-2xl overflow-hidden bg-[#000000] border border-[#E10600]/45 shadow-[0_0_65px_rgba(225,6,0,0.4)] p-2">
           <Image
-            src="/brand/danko-logo-dark.jpg"
+            src={CLIENT_LOGO_SRC}
             alt={alt}
             fill
             sizes="(max-width: 768px) 288px, 320px"
@@ -40,7 +43,7 @@ export default function DankoLogo({
       className={`relative shrink-0 overflow-hidden bg-[#000000] border border-[#27272C] shadow-[0_0_18px_rgba(225,6,0,0.28)] ${sizeClass}`}
     >
       <Image
-        src="/brand/danko-logo-dark.jpg"
+        src={CLIENT_LOGO_SRC}
         alt={alt}
         fill
         sizes="48px"

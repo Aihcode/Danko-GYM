@@ -17,6 +17,8 @@ export interface PlatformCopy {
     inactive: string;
     memberBadge: string;
     adminBadge: string;
+    coachBadge: string;
+    coachNav: string;
   };
   auth: {
     kicker: string;
@@ -120,12 +122,25 @@ export interface PlatformCopy {
   };
   admin: {
     kicker: string;
+    coachKicker: string;
     title: string;
+    coachTitle: string;
     subtitle: string;
+    coachSubtitle: string;
     loginGateTitle: string;
     loginGateDesc: string;
     restrictedTitle: string;
     restrictedDesc: string;
+    roleLabels: {
+      member: string;
+      coach: string;
+      admin: string;
+      owner: string;
+    };
+    assignRoleLabel: string;
+    coachAthletesTab: string;
+    coachReadOnlyNotice: string;
+    memberWorkoutsTitle: string;
     tabs: {
       overview: string;
       clients: string;
@@ -144,8 +159,41 @@ export interface PlatformCopy {
     dietEditorTitle: string;
     seedCatalogBtn: string;
     addProductTitle: string;
+    editProductBtn: string;
+    saveProductBtn: string;
+    productUpdated: string;
     ordersTitle: string;
     paymentsTitle: string;
+    viewDetailBtn: string;
+    dispatchedBadge: string;
+    orderDetail: {
+      backToOrders: string;
+      printOrder: string;
+      title: string;
+      orderNumber: string;
+      memberInfo: string;
+      paymentInfo: string;
+      dispatchProgress: string;
+      productCol: string;
+      qtyCol: string;
+      unitPriceCol: string;
+      subtotalCol: string;
+      dispatchCol: string;
+      dispatchedStatus: string;
+      pendingDispatchStatus: string;
+      markDispatched: string;
+      unmarkDispatched: string;
+      markAllDispatched: string;
+      unmarkAll: string;
+      dispatchNotesLabel: string;
+      dispatchNotesPlaceholder: string;
+      saveNotes: string;
+      notesSaved: string;
+      orderNotFound: string;
+      totalPaid: string;
+      dispatchedByLabel: string;
+      receivedByLabel: string;
+    };
   };
   weekdays: Record<WeekdayKey, string>;
   priorities: Record<TaskPriority, string>;
@@ -170,6 +218,8 @@ export const PLATFORM_COPY: Record<Language, PlatformCopy> = {
       inactive: 'Inactiva',
       memberBadge: 'Miembro',
       adminBadge: 'Administrador',
+      coachBadge: 'Coach',
+      coachNav: 'Coach',
     },
     auth: {
       kicker: 'ACCESO DANKO GYM',
@@ -281,12 +331,26 @@ export const PLATFORM_COPY: Record<Language, PlatformCopy> = {
     },
     admin: {
       kicker: 'PANEL DE ADMINISTRACIÓN',
+      coachKicker: 'PANEL DE ENTRENAMIENTO · COACH',
       title: 'GESTIÓN INTEGRAL DANKO GYM',
+      coachTitle: 'CONSOLA DE COACH DANKO GYM',
       subtitle: 'Control de clientes, suscripciones, pagos Google Pay, tareas, dietas semanales y tienda.',
-      loginGateTitle: 'Acceso Administrativo Requerido',
-      loginGateDesc: 'Inicia sesión con tu cuenta de administrador para gestionar el gimnasio.',
+      coachSubtitle: 'Gestión de atletas, asignación de rutinas/tareas, dietas semanales y seguimiento de entrenamientos.',
+      loginGateTitle: 'Acceso Administrativo o Coach',
+      loginGateDesc: 'Inicia sesión con tu cuenta de administrador o coach asignado para gestionar el gimnasio.',
       restrictedTitle: 'Acceso Restringido',
-      restrictedDesc: 'Tu cuenta actual no tiene permisos de administrador.',
+      restrictedDesc: 'Tu cuenta actual no tiene permisos suficientes para acceder a esta sección.',
+      roleLabels: {
+        member: 'Miembro',
+        coach: 'Coach (Solo Entreno/Dietas)',
+        admin: 'Admin (Acceso Total)',
+        owner: 'Admin Principal',
+      },
+      assignRoleLabel: 'Rol de acceso',
+      coachAthletesTab: 'Atletas & Entrenos',
+      coachReadOnlyNotice:
+        'Modo Coach activo: tienes acceso completo para asignar tareas, editar dietas semanales y revisar entrenamientos de los atletas.',
+      memberWorkoutsTitle: 'Registros Recientes de Entrenamientos',
       tabs: {
         overview: 'Resumen & Pagos',
         clients: 'Clientes',
@@ -305,8 +369,41 @@ export const PLATFORM_COPY: Record<Language, PlatformCopy> = {
       dietEditorTitle: 'Programar Dieta Diaria por Semana',
       seedCatalogBtn: 'Cargar Catálogo Oficial',
       addProductTitle: 'Agregar Producto a Tienda',
+      editProductBtn: 'Editar',
+      saveProductBtn: 'Guardar Cambios',
+      productUpdated: 'Producto actualizado correctamente.',
       ordersTitle: 'Pedidos de Miembros',
       paymentsTitle: 'Libro de Pagos Google Pay',
+      viewDetailBtn: 'Ver Detalle',
+      dispatchedBadge: 'despachados',
+      orderDetail: {
+        backToOrders: 'Volver a Pedidos',
+        printOrder: 'Imprimir Pedido',
+        title: 'Detalle y Despacho de Pedido',
+        orderNumber: 'Pedido',
+        memberInfo: 'Datos del Miembro',
+        paymentInfo: 'Pago Google Pay',
+        dispatchProgress: 'Progreso de despacho',
+        productCol: 'Producto',
+        qtyCol: 'Cant.',
+        unitPriceCol: 'Precio Unit.',
+        subtotalCol: 'Subtotal',
+        dispatchCol: 'Despacho',
+        dispatchedStatus: 'Despachado',
+        pendingDispatchStatus: 'Pendiente',
+        markDispatched: 'Marcar despachado',
+        unmarkDispatched: 'Despachado ✓',
+        markAllDispatched: 'Marcar Todo Despachado',
+        unmarkAll: 'Desmarcar Todo',
+        dispatchNotesLabel: 'Notas de entrega / despacho',
+        dispatchNotesPlaceholder: 'Ej. Entregado en recepción, talla L verificada...',
+        saveNotes: 'Guardar Notas',
+        notesSaved: 'Notas de despacho guardadas.',
+        orderNotFound: 'No se encontró este pedido en Firestore.',
+        totalPaid: 'Total Pagado',
+        dispatchedByLabel: 'Despachado por (Staff Danko Gym)',
+        receivedByLabel: 'Recibido conforme (Miembro)',
+      },
     },
     weekdays: {
       mon: 'Lunes',
@@ -350,6 +447,8 @@ export const PLATFORM_COPY: Record<Language, PlatformCopy> = {
       inactive: 'Inactive',
       memberBadge: 'Member',
       adminBadge: 'Admin',
+      coachBadge: 'Coach',
+      coachNav: 'Coach',
     },
     auth: {
       kicker: 'DANKO GYM ACCESS',
@@ -461,12 +560,26 @@ export const PLATFORM_COPY: Record<Language, PlatformCopy> = {
     },
     admin: {
       kicker: 'ADMIN CONSOLE',
+      coachKicker: 'COACH CONSOLE',
       title: 'DANKO GYM MANAGEMENT',
+      coachTitle: 'DANKO GYM COACH WORKSPACE',
       subtitle: 'Manage clients, subscriptions, Google Pay ledger, tasks, weekly diets, and store.',
-      loginGateTitle: 'Admin Sign-In Required',
-      loginGateDesc: 'Sign in with your administrator account to manage gym operations.',
+      coachSubtitle: 'Manage athlete tasks, weekly meal schedules, and track member workout progress.',
+      loginGateTitle: 'Admin or Coach Sign-In Required',
+      loginGateDesc: 'Sign in with an administrator or assigned coach account to manage gym operations.',
       restrictedTitle: 'Restricted Access',
-      restrictedDesc: 'Your current account does not have administrator privileges.',
+      restrictedDesc: 'Your current account does not have permission to access this section.',
+      roleLabels: {
+        member: 'Member',
+        coach: 'Coach (Training & Diets)',
+        admin: 'Admin (Full Access)',
+        owner: 'Primary Admin',
+      },
+      assignRoleLabel: 'Access role',
+      coachAthletesTab: 'Athletes & Workouts',
+      coachReadOnlyNotice:
+        'Coach mode active: you can assign athlete tasks, manage weekly diets, and monitor member workout logs.',
+      memberWorkoutsTitle: 'Recent Athlete Workout Logs',
       tabs: {
         overview: 'Overview & Payments',
         clients: 'Clients',
@@ -485,8 +598,41 @@ export const PLATFORM_COPY: Record<Language, PlatformCopy> = {
       dietEditorTitle: 'Schedule Weekly Daily Diet',
       seedCatalogBtn: 'Seed Official Catalog',
       addProductTitle: 'Add Store Product',
+      editProductBtn: 'Edit',
+      saveProductBtn: 'Save Changes',
+      productUpdated: 'Product updated successfully.',
       ordersTitle: 'Member Orders',
       paymentsTitle: 'Google Pay Ledger',
+      viewDetailBtn: 'View Details',
+      dispatchedBadge: 'dispatched',
+      orderDetail: {
+        backToOrders: 'Back to Orders',
+        printOrder: 'Print Order',
+        title: 'Order Detail & Dispatch',
+        orderNumber: 'Order',
+        memberInfo: 'Member Details',
+        paymentInfo: 'Google Pay Payment',
+        dispatchProgress: 'Dispatch progress',
+        productCol: 'Product',
+        qtyCol: 'Qty',
+        unitPriceCol: 'Unit Price',
+        subtotalCol: 'Subtotal',
+        dispatchCol: 'Dispatch',
+        dispatchedStatus: 'Dispatched',
+        pendingDispatchStatus: 'Pending',
+        markDispatched: 'Mark dispatched',
+        unmarkDispatched: 'Dispatched ✓',
+        markAllDispatched: 'Mark All Dispatched',
+        unmarkAll: 'Unmark All',
+        dispatchNotesLabel: 'Delivery / dispatch notes',
+        dispatchNotesPlaceholder: 'E.g., Handed over at front desk, size L verified...',
+        saveNotes: 'Save Notes',
+        notesSaved: 'Dispatch notes saved.',
+        orderNotFound: 'Order not found in Firestore.',
+        totalPaid: 'Total Paid',
+        dispatchedByLabel: 'Dispatched by (Danko Gym Staff)',
+        receivedByLabel: 'Received by (Member)',
+      },
     },
     weekdays: {
       mon: 'Monday',
@@ -530,6 +676,8 @@ export const PLATFORM_COPY: Record<Language, PlatformCopy> = {
       inactive: 'Inactif',
       memberBadge: 'Membre',
       adminBadge: 'Admin',
+      coachBadge: 'Coach',
+      coachNav: 'Coach',
     },
     auth: {
       kicker: 'ACCÈS DANKO GYM',
@@ -641,12 +789,26 @@ export const PLATFORM_COPY: Record<Language, PlatformCopy> = {
     },
     admin: {
       kicker: 'CONSOLE ADMIN',
+      coachKicker: 'ESPACE COACH',
       title: 'GESTION DANKO GYM',
+      coachTitle: 'CONSOLE COACH DANKO GYM',
       subtitle: 'Clients, abonnements, paiements Google Pay, tâches, régimes hebdomadaires et boutique.',
-      loginGateTitle: 'Connexion Admin Requise',
-      loginGateDesc: 'Connectez-vous avec votre compte administrateur.',
+      coachSubtitle: 'Suivi des athlètes, tâches d’entraînement, plans alimentaires et séances enregistrées.',
+      loginGateTitle: 'Connexion Admin ou Coach Requise',
+      loginGateDesc: 'Connectez-vous avec un compte administrateur ou coach attribué.',
       restrictedTitle: 'Accès Restreint',
-      restrictedDesc: 'Ce compte ne dispose pas des droits administrateur.',
+      restrictedDesc: 'Ce compte ne dispose pas des autorisations nécessaires pour cette section.',
+      roleLabels: {
+        member: 'Membre',
+        coach: 'Coach (Séances & Régimes)',
+        admin: 'Admin (Accès Complet)',
+        owner: 'Admin Principal',
+      },
+      assignRoleLabel: 'Rôle',
+      coachAthletesTab: 'Athlètes & Séances',
+      coachReadOnlyNotice:
+        'Mode Coach actif : vous pouvez assigner des tâches, gérer les régimes hebdomadaires et consulter les séances.',
+      memberWorkoutsTitle: 'Séances Récentes des Athlètes',
       tabs: {
         overview: 'Résumé & Paiements',
         clients: 'Clients',
@@ -665,8 +827,41 @@ export const PLATFORM_COPY: Record<Language, PlatformCopy> = {
       dietEditorTitle: 'Programmer Régime par Semaine',
       seedCatalogBtn: 'Charger Catalogue Initial',
       addProductTitle: 'Ajouter un Produit',
+      editProductBtn: 'Modifier',
+      saveProductBtn: 'Enregistrer',
+      productUpdated: 'Produit mis à jour.',
       ordersTitle: 'Commandes Membres',
       paymentsTitle: 'Registre Google Pay',
+      viewDetailBtn: 'Voir Détails',
+      dispatchedBadge: 'expédiés',
+      orderDetail: {
+        backToOrders: 'Retour aux Commandes',
+        printOrder: 'Imprimer la Commande',
+        title: 'Détail et Expédition de Commande',
+        orderNumber: 'Commande',
+        memberInfo: 'Informations Membre',
+        paymentInfo: 'Paiement Google Pay',
+        dispatchProgress: 'Progression de livraison',
+        productCol: 'Produit',
+        qtyCol: 'Qté',
+        unitPriceCol: 'Prix Unit.',
+        subtotalCol: 'Sous-total',
+        dispatchCol: 'Livraison',
+        dispatchedStatus: 'Expédié',
+        pendingDispatchStatus: 'En attente',
+        markDispatched: 'Marquer expédié',
+        unmarkDispatched: 'Expédié ✓',
+        markAllDispatched: 'Tout Marquer Expédié',
+        unmarkAll: 'Tout Décocher',
+        dispatchNotesLabel: 'Notes de livraison / remise',
+        dispatchNotesPlaceholder: 'Ex. Remis à l’accueil, taille L vérifiée...',
+        saveNotes: 'Enregistrer Notes',
+        notesSaved: 'Notes enregistrées.',
+        orderNotFound: 'Commande introuvable dans Firestore.',
+        totalPaid: 'Total Payé',
+        dispatchedByLabel: 'Remis par (Staff Danko Gym)',
+        receivedByLabel: 'Reçu par (Membre)',
+      },
     },
     weekdays: {
       mon: 'Lundi',
@@ -710,6 +905,8 @@ export const PLATFORM_COPY: Record<Language, PlatformCopy> = {
       inactive: 'Inaktif',
       memberBadge: 'Manm',
       adminBadge: 'Admin',
+      coachBadge: 'Antrenè',
+      coachNav: 'Antrenè',
     },
     auth: {
       kicker: 'AKSÈ DANKO GYM',
@@ -821,12 +1018,26 @@ export const PLATFORM_COPY: Record<Language, PlatformCopy> = {
     },
     admin: {
       kicker: 'PANO ADMIN',
+      coachKicker: 'PANO ANTRENÈ · COACH',
       title: 'JESYON DANKO GYM',
+      coachTitle: 'KONSÒL ANTRENÈ DANKO GYM',
       subtitle: 'Kliyan, abònman, peman Google Pay, travay, rejim chak semèn ak boutik.',
-      loginGateTitle: 'Koneksyon Admin Obligatwa',
-      loginGateDesc: 'Konekte ak kont administratè ou pou jere jimnastik la.',
+      coachSubtitle: 'Jesyon atlèt, travay antrennman, rejim chak semèn ak swivi egzèsis manm yo.',
+      loginGateTitle: 'Koneksyon Admin oswa Antrenè Obligatwa',
+      loginGateDesc: 'Konekte ak kont administratè oswa antrenè ou pou jere jimnastik la.',
       restrictedTitle: 'Aksè Limite',
-      restrictedDesc: 'Kont sa a pa gen pèmisyon administratè.',
+      restrictedDesc: 'Kont sa a pa gen pèmisyon pou seksyon sa a.',
+      roleLabels: {
+        member: 'Manm',
+        coach: 'Antrenè (Antrennman & Rejim)',
+        admin: 'Admin (Aksè Konplè)',
+        owner: 'Admin Prensipal',
+      },
+      assignRoleLabel: 'Wòl aksè',
+      coachAthletesTab: 'Atlèt & Antrennman',
+      coachReadOnlyNotice:
+        'Mòd Antrenè aktif: ou ka voye travay, jere rejim chak semèn epi gade antrennman atlèt yo.',
+      memberWorkoutsTitle: 'Dènye Antrennman Manm yo',
       tabs: {
         overview: 'Rezime & Peman',
         clients: 'Kliyan',
@@ -845,8 +1056,41 @@ export const PLATFORM_COPY: Record<Language, PlatformCopy> = {
       dietEditorTitle: 'Pwograme Rejim Chak Jou pa Semèn',
       seedCatalogBtn: 'Chaje Katalòg Ofisyèl',
       addProductTitle: 'Ajoute Pwodui nan Boutik',
+      editProductBtn: 'Modifye',
+      saveProductBtn: 'Anrejistre',
+      productUpdated: 'Pwodui a mete ajou.',
       ordersTitle: 'Kòmand Manm yo',
       paymentsTitle: 'Rejis Peman Google Pay',
+      viewDetailBtn: 'Gade Detay',
+      dispatchedBadge: 'livre',
+      orderDetail: {
+        backToOrders: 'Retounen nan Kòmand yo',
+        printOrder: 'Enprime Kòmand lan',
+        title: 'Detay ak Livrezon Kòmand',
+        orderNumber: 'Kòmand',
+        memberInfo: 'Enfòmasyon Manm',
+        paymentInfo: 'Peman Google Pay',
+        dispatchProgress: 'Pwogrè livrezon',
+        productCol: 'Pwodui',
+        qtyCol: 'Kantite',
+        unitPriceCol: 'Pri Inite',
+        subtotalCol: 'Sou-total',
+        dispatchCol: 'Livrezon',
+        dispatchedStatus: 'Livre',
+        pendingDispatchStatus: 'An atant',
+        markDispatched: 'Make kòm livre',
+        unmarkDispatched: 'Livre ✓',
+        markAllDispatched: 'Make Tout Livre',
+        unmarkAll: 'Demake Tout',
+        dispatchNotesLabel: 'Nòt livrezon',
+        dispatchNotesPlaceholder: 'Egz. Remèt nan resepsyon, tay L verifye...',
+        saveNotes: 'Anrejistre Nòt',
+        notesSaved: 'Nòt livrezon anrejistre.',
+        orderNotFound: 'Kòmand sa a pa jwenn nan Firestore.',
+        totalPaid: 'Total Peye',
+        dispatchedByLabel: 'Livre pa (Ekip Danko Gym)',
+        receivedByLabel: 'Resevwa pa (Manm)',
+      },
     },
     weekdays: {
       mon: 'Lendi',
