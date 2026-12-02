@@ -1,0 +1,319 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator account registry.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered member profile and active gym subscription state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["member", "admin"] },
+        "planId": { "type": "string", "enum": ["none", "basic", "pro", "vip"] },
+        "subscriptionStatus": { "type": "string", "enum": ["inactive", "active", "past_due"] },
+        "subscriptionEndsAt": { "type": "string", "maxLength": 40 },
+        "lastPaymentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "goal": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "role",
+        "planId",
+        "subscriptionStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClientRosterEntry": {
+      "title": "ClientRosterEntry",
+      "description": "Coach-managed client roster entry created by admins to onboard members.",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "planId": { "type": "string", "enum": ["none", "basic", "pro", "vip"] },
+        "subscriptionStatus": { "type": "string", "enum": ["inactive", "active", "past_due"] },
+        "goal": { "type": "string", "maxLength": 240 },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "fullName",
+        "email",
+        "planId",
+        "subscriptionStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClientTask": {
+      "title": "ClientTask",
+      "description": "Actionable coaching task assigned by admin to a client.",
+      "type": "object",
+      "properties": {
+        "clientUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "maxLength": 100 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 600 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] },
+        "assignedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clientUid",
+        "clientName",
+        "title",
+        "priority",
+        "status",
+        "assignedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WeeklyDietPlan": {
+      "title": "WeeklyDietPlan",
+      "description": "Daily nutrition plan for Monday-Sunday assigned to a client.",
+      "type": "object",
+      "properties": {
+        "clientUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "maxLength": 100 },
+        "weekLabel": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "goalCalories": { "type": "number" },
+        "proteinGrams": { "type": "number" },
+        "carbsGrams": { "type": "number" },
+        "fatsGrams": { "type": "number" },
+        "days": { "type": "object" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clientUid",
+        "clientName",
+        "weekLabel",
+        "goalCalories",
+        "proteinGrams",
+        "carbsGrams",
+        "fatsGrams",
+        "days",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MemberWorkout": {
+      "title": "MemberWorkout",
+      "description": "Workout routine entry created and tracked by a logged-in member.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "muscleGroup": { "type": "string", "maxLength": 50 },
+        "dayLabel": { "type": "string", "maxLength": 30 },
+        "sets": { "type": "number" },
+        "reps": { "type": "number" },
+        "weightKg": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "muscleGroup",
+        "dayLabel",
+        "sets",
+        "reps",
+        "weightKg",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreProduct": {
+      "title": "StoreProduct",
+      "description": "Merchandise, supplements, and gear sold exclusively to logged-in gym members.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["supplements", "gear", "apparel"] },
+        "priceUsd": { "type": "number" },
+        "stock": { "type": "number" },
+        "imageKey": { "type": "string", "enum": ["whey", "belt", "hoodie", "shaker"] },
+        "description": { "type": "string", "maxLength": 400 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "category",
+        "priceUsd",
+        "stock",
+        "imageKey",
+        "description",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreOrder": {
+      "title": "StoreOrder",
+      "description": "Members-only store order paid with Google Pay.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "items": { "type": "array" },
+        "totalUsd": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["google_pay"] },
+        "paymentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cardLast4": { "type": "string", "maxLength": 4 },
+        "status": { "type": "string", "enum": ["paid", "preparing", "ready", "delivered"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "userName",
+        "items",
+        "totalUsd",
+        "paymentMethod",
+        "paymentId",
+        "cardLast4",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Immutable Google Pay transaction record for subscriptions or store orders.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "type": { "type": "string", "enum": ["subscription", "store"] },
+        "planId": { "type": "string", "enum": ["none", "basic", "pro", "vip"] },
+        "amountUsd": { "type": "number" },
+        "currency": { "type": "string", "enum": ["USD"] },
+        "provider": { "type": "string", "enum": ["google_pay"] },
+        "transactionRef": { "type": "string", "maxLength": 80 },
+        "cardNetwork": { "type": "string", "maxLength": 30 },
+        "cardLast4": { "type": "string", "maxLength": 4 },
+        "status": { "type": "string", "enum": ["succeeded", "refunded"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "userName",
+        "type",
+        "planId",
+        "amountUsd",
+        "currency",
+        "provider",
+        "transactionRef",
+        "cardNetwork",
+        "cardLast4",
+        "status",
+        "createdAt"
+      ]
+    },
+    "EmailNotification": {
+      "title": "EmailNotification",
+      "description": "Email alert queue for contact requests, registrations, payments, memberships, and store orders dispatched via Admin Gmail.",
+      "type": "object",
+      "properties": {
+        "eventType": {
+          "type": "string",
+          "enum": ["contact_request", "member_registration", "subscription_payment", "store_order"]
+        },
+        "recipientEmail": { "type": "string", "maxLength": 160 },
+        "senderName": { "type": "string", "maxLength": 100 },
+        "subject": { "type": "string", "maxLength": 180 },
+        "bodyText": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["pending", "sent"] },
+        "gmailMessageId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "sentAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "eventType",
+        "recipientEmail",
+        "senderName",
+        "subject",
+        "bodyText",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role registry documents keyed by Firebase Auth UID."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Member profiles, contact PII, and active subscription state."
+    },
+    "/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/ClientRosterEntry" },
+      "description": "Admin-managed client roster records."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/ClientTask" },
+      "description": "Coaching tasks assigned to individual members."
+    },
+    "/diets/{dietId}": {
+      "schema": { "$ref": "#/entities/WeeklyDietPlan" },
+      "description": "Weekly Monday-Sunday meal plans per client."
+    },
+    "/workouts/{workoutId}": {
+      "schema": { "$ref": "#/entities/MemberWorkout" },
+      "description": "Member self-managed workout exercises and progress logs."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/StoreProduct" },
+      "description": "Members-only store inventory."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/StoreOrder" },
+      "description": "Members-only store orders paid via Google Pay."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Google Pay payment ledger for subscriptions and store orders."
+    },
+    "/email_outbox/{notificationId}": {
+      "schema": { "$ref": "#/entities/EmailNotification" },
+      "description": "Admin Gmail dispatch queue for gym inquiries, registrations, payments, and store orders."
+    }
+  }
+}

@@ -1,0 +1,482 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection health check document
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // --- Helper Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'hermidesm05@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'displayName', 'createdAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'createdAt'])
+        && isNonEmptyString(data.email, 3, 160)
+        && isNonEmptyString(data.displayName, 2, 100)
+        && data.createdAt == request.time;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'role', 'planId', 'subscriptionStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'phone', 'role', 'planId', 'subscriptionStatus', 'subscriptionEndsAt', 'lastPaymentId', 'goal', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && isNonEmptyString(data.displayName, 2, 100)
+        && isNonEmptyString(data.email, 3, 160)
+        && (!('phone' in data) || isOptionalString(data.phone, 32))
+        && data.role in ['member', 'admin']
+        && data.planId in ['none', 'basic', 'pro', 'vip']
+        && data.subscriptionStatus in ['inactive', 'active', 'past_due']
+        && (!('subscriptionEndsAt' in data) || isOptionalString(data.subscriptionEndsAt, 40))
+        && (!('lastPaymentId' in data) || isValidId(data.lastPaymentId))
+        && (!('goal' in data) || isOptionalString(data.goal, 240))
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidClientRosterEntry(data) {
+      return data.keys().hasAll([
+          'fullName', 'email', 'planId', 'subscriptionStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fullName', 'email', 'phone', 'planId', 'subscriptionStatus', 'goal', 'linkedUid', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.fullName, 2, 100)
+        && isNonEmptyString(data.email, 3, 160)
+        && (!('phone' in data) || isOptionalString(data.phone, 32))
+        && data.planId in ['none', 'basic', 'pro', 'vip']
+        && data.subscriptionStatus in ['inactive', 'active', 'past_due']
+        && (!('goal' in data) || isOptionalString(data.goal, 240))
+        && (!('linkedUid' in data) || isOptionalString(data.linkedUid, 128))
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+          'clientUid', 'clientName', 'title', 'priority', 'status', 'assignedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'clientUid', 'clientName', 'title', 'description', 'priority', 'dueDate', 'status', 'assignedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.clientUid)
+        && isNonEmptyString(data.clientName, 2, 100)
+        && isNonEmptyString(data.title, 2, 120)
+        && (!('description' in data) || isOptionalString(data.description, 600))
+        && data.priority in ['low', 'medium', 'high']
+        && (!('dueDate' in data) || isOptionalString(data.dueDate, 20))
+        && data.status in ['pending', 'in_progress', 'completed']
+        && isNonEmptyString(data.assignedBy, 2, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidDietDay(day) {
+      return day is map
+        && day.keys().hasAll(['breakfast', 'lunch', 'snack', 'dinner'])
+        && day.keys().hasOnly(['breakfast', 'lunch', 'snack', 'dinner', 'notes'])
+        && isOptionalString(day.breakfast, 240)
+        && isOptionalString(day.lunch, 240)
+        && isOptionalString(day.snack, 240)
+        && isOptionalString(day.dinner, 240)
+        && (!('notes' in day) || isOptionalString(day.notes, 240));
+    }
+
+    function isValidDietPlan(data) {
+      return data.keys().hasAll([
+          'clientUid', 'clientName', 'weekLabel', 'goalCalories', 'proteinGrams', 'carbsGrams', 'fatsGrams', 'days', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'clientUid', 'clientName', 'weekLabel', 'goalCalories', 'proteinGrams', 'carbsGrams', 'fatsGrams', 'days', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.clientUid)
+        && isNonEmptyString(data.clientName, 2, 100)
+        && isNonEmptyString(data.weekLabel, 2, 60)
+        && data.goalCalories is number && data.goalCalories >= 500 && data.goalCalories <= 10000
+        && data.proteinGrams is number && data.proteinGrams >= 0 && data.proteinGrams <= 1000
+        && data.carbsGrams is number && data.carbsGrams >= 0 && data.carbsGrams <= 1500
+        && data.fatsGrams is number && data.fatsGrams >= 0 && data.fatsGrams <= 500
+        && data.days is map
+        && data.days.keys().hasAll(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])
+        && data.days.keys().hasOnly(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'])
+        && isValidDietDay(data.days.mon)
+        && isValidDietDay(data.days.tue)
+        && isValidDietDay(data.days.wed)
+        && isValidDietDay(data.days.thu)
+        && isValidDietDay(data.days.fri)
+        && isValidDietDay(data.days.sat)
+        && isValidDietDay(data.days.sun)
+        && isNonEmptyString(data.updatedBy, 2, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidWorkout(data) {
+      return data.keys().hasAll([
+          'userId', 'title', 'muscleGroup', 'dayLabel', 'sets', 'reps', 'weightKg', 'completed', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'title', 'muscleGroup', 'dayLabel', 'sets', 'reps', 'weightKg', 'notes', 'completed', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && isNonEmptyString(data.title, 2, 100)
+        && isNonEmptyString(data.muscleGroup, 2, 50)
+        && isNonEmptyString(data.dayLabel, 2, 30)
+        && data.sets is number && data.sets >= 1 && data.sets <= 50
+        && data.reps is number && data.reps >= 1 && data.reps <= 200
+        && data.weightKg is number && data.weightKg >= 0 && data.weightKg <= 1000
+        && (!('notes' in data) || isOptionalString(data.notes, 300))
+        && data.completed is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidStoreProduct(data) {
+      return data.keys().hasAll([
+          'name', 'category', 'priceUsd', 'stock', 'imageKey', 'description', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'category', 'priceUsd', 'stock', 'imageKey', 'description', 'active', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.name, 2, 100)
+        && data.category in ['supplements', 'gear', 'apparel']
+        && data.priceUsd is number && data.priceUsd > 0 && data.priceUsd <= 10000
+        && data.stock is number && data.stock >= 0 && data.stock <= 10000
+        && data.imageKey in ['whey', 'belt', 'hoodie', 'shaker']
+        && isNonEmptyString(data.description, 2, 400)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidStoreOrder(data) {
+      return data.keys().hasAll([
+          'userId', 'userEmail', 'userName', 'items', 'totalUsd', 'paymentMethod', 'paymentId', 'cardLast4', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userEmail', 'userName', 'items', 'totalUsd', 'paymentMethod', 'paymentId', 'cardLast4', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && isNonEmptyString(data.userEmail, 3, 160)
+        && isNonEmptyString(data.userName, 2, 100)
+        && data.items is list
+        && data.items.size() >= 1 && data.items.size() <= 20
+        && data.items[0] is map
+        && data.items[0].keys().hasAll(['productId', 'name', 'qty', 'priceUsd'])
+        && data.items[0].keys().hasOnly(['productId', 'name', 'qty', 'priceUsd'])
+        && isNonEmptyString(data.items[0].productId, 1, 128)
+        && isNonEmptyString(data.items[0].name, 1, 100)
+        && data.items[0].qty is number && data.items[0].qty >= 1 && data.items[0].qty <= 50
+        && data.items[0].priceUsd is number && data.items[0].priceUsd > 0
+        && data.totalUsd is number && data.totalUsd > 0 && data.totalUsd <= 100000
+        && data.paymentMethod == 'google_pay'
+        && isValidId(data.paymentId)
+        && isNonEmptyString(data.cardLast4, 4, 4)
+        && data.status in ['paid', 'preparing', 'ready', 'delivered']
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll([
+          'userId', 'userEmail', 'userName', 'type', 'planId', 'amountUsd', 'currency', 'provider', 'transactionRef', 'cardNetwork', 'cardLast4', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userEmail', 'userName', 'type', 'planId', 'amountUsd', 'currency', 'provider', 'transactionRef', 'cardNetwork', 'cardLast4', 'status', 'createdAt'
+        ])
+        && isValidId(data.userId)
+        && isNonEmptyString(data.userEmail, 3, 160)
+        && isNonEmptyString(data.userName, 2, 100)
+        && data.type in ['subscription', 'store']
+        && data.planId in ['none', 'basic', 'pro', 'vip']
+        && data.amountUsd is number && data.amountUsd > 0 && data.amountUsd <= 100000
+        && data.currency == 'USD'
+        && data.provider == 'google_pay'
+        && isNonEmptyString(data.transactionRef, 4, 80)
+        && isNonEmptyString(data.cardNetwork, 2, 30)
+        && isNonEmptyString(data.cardLast4, 4, 4)
+        && data.status in ['succeeded', 'refunded']
+        && data.createdAt == request.time;
+    }
+
+    function isValidEmailNotification(data) {
+      return data.keys().hasAll([
+          'eventType', 'recipientEmail', 'senderName', 'subject', 'bodyText', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'eventType', 'recipientEmail', 'senderName', 'subject', 'bodyText', 'status', 'gmailMessageId', 'createdAt', 'sentAt'
+        ])
+        && data.eventType in ['contact_request', 'member_registration', 'subscription_payment', 'store_order']
+        && isNonEmptyString(data.recipientEmail, 3, 160)
+        && isNonEmptyString(data.senderName, 2, 100)
+        && isNonEmptyString(data.subject, 2, 180)
+        && isNonEmptyString(data.bodyText, 2, 2000)
+        && data.status in ['pending', 'sent']
+        && (!('gmailMessageId' in data) || isOptionalString(data.gmailMessageId, 128))
+        && data.createdAt is timestamp
+        && (!('sentAt' in data) || data.sentAt == request.time);
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Admins
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(adminId) && isBootstrapAdmin() && isValidAdminRecord(incoming());
+    }
+
+    // 2. Users (PII isolated to owner or admin, atomic payment verification for plan activation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && (
+          (isOwner(userId) && incoming().planId == 'none' && incoming().subscriptionStatus == 'inactive' && (incoming().role == 'member' || isBootstrapAdmin())) ||
+          isAdmin()
+        );
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().uid == existing().uid
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'goal', 'updatedAt']) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'planId', 'subscriptionStatus', 'subscriptionEndsAt', 'lastPaymentId', 'updatedAt'
+                ])
+                && incoming().subscriptionStatus == 'active'
+                && incoming().planId in ['basic', 'pro', 'vip']
+                && existsAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId))
+                && getAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)).data.userId == userId
+                && getAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)).data.type == 'subscription'
+                && getAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)).data.planId == incoming().planId
+                && getAfter(/databases/$(database)/documents/payments/$(incoming().lastPaymentId)).data.status == 'succeeded'
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 3. Client Roster (Admin-managed onboarding)
+    match /clients/{clientId} {
+      allow get: if isValidId(clientId) && ((isSignedIn() && existing().linkedUid == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().linkedUid == request.auth.uid) || isAdmin();
+      allow create: if isValidId(clientId)
+        && isAdmin()
+        && isValidClientRosterEntry(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(clientId)
+        && isAdmin()
+        && isValidClientRosterEntry(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(clientId) && isAdmin();
+    }
+
+    // 4. Tasks (Admin assigns, member updates status only)
+    match /tasks/{taskId} {
+      allow get: if isValidId(taskId) && ((isSignedIn() && existing().clientUid == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().clientUid == request.auth.uid) || isAdmin();
+      allow create: if isValidId(taskId)
+        && isAdmin()
+        && isValidTask(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(taskId)
+        && isVerified()
+        && isValidTask(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().clientUid == existing().clientUid
+        && (
+          isAdmin() ||
+          (
+            isOwner(existing().clientUid)
+            && existing().status != 'completed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(taskId) && isAdmin();
+    }
+
+    // 5. Weekly Daily Diets (Admin writes, member reads own)
+    match /diets/{dietId} {
+      allow get: if isValidId(dietId) && ((isSignedIn() && existing().clientUid == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().clientUid == request.auth.uid) || isAdmin();
+      allow create: if isValidId(dietId)
+        && isAdmin()
+        && isValidDietPlan(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(dietId)
+        && isAdmin()
+        && isValidDietPlan(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().clientUid == existing().clientUid;
+      allow delete: if isValidId(dietId) && isAdmin();
+    }
+
+    // 6. Member Workouts (Member self-managed + Admin visibility)
+    match /workouts/{workoutId} {
+      allow get: if isValidId(workoutId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(workoutId)
+        && isVerified()
+        && isValidWorkout(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(workoutId)
+        && isVerified()
+        && isValidWorkout(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().userId == existing().userId
+        && (
+          isAdmin() ||
+          (
+            isOwner(existing().userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'muscleGroup', 'dayLabel', 'sets', 'reps', 'weightKg', 'notes', 'completed', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(workoutId) && ((isVerified() && isOwner(existing().userId)) || isAdmin());
+    }
+
+    // 7. Members-Only Store Products
+    match /products/{productId} {
+      allow get: if isValidId(productId) && ((isSignedIn() && existing().active == true) || isAdmin());
+      allow list: if (isSignedIn() && existing().active == true) || isAdmin();
+      allow create: if isValidId(productId)
+        && isAdmin()
+        && isValidStoreProduct(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(productId)
+        && isAdmin()
+        && isValidStoreProduct(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // 8. Members-Only Store Orders (atomic payment verification)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(orderId)
+        && isVerified()
+        && isValidStoreOrder(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'paid'
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/payments/$(incoming().paymentId))
+        && getAfter(/databases/$(database)/documents/payments/$(incoming().paymentId)).data.userId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/payments/$(incoming().paymentId)).data.type == 'store'
+        && getAfter(/databases/$(database)/documents/payments/$(incoming().paymentId)).data.amountUsd == incoming().totalUsd
+        && getAfter(/databases/$(database)/documents/payments/$(incoming().paymentId)).data.status == 'succeeded';
+      allow update: if isValidId(orderId)
+        && isAdmin()
+        && isValidStoreOrder(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().userId == existing().userId;
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    // 9. Payments Ledger
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && ((isSignedIn() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(paymentId)
+        && isVerified()
+        && isValidPaymentRecord(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'succeeded'
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(paymentId)
+        && isAdmin()
+        && isValidPaymentRecord(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().userId == existing().userId;
+      allow delete: if false;
+    }
+
+    // 10. Email Outbox Queue (Admin reads/dispatches via Gmail; public contact requests & verified member events can enqueue pending alerts)
+    match /email_outbox/{notificationId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(notificationId)
+        && isValidEmailNotification(incoming())
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && !('gmailMessageId' in incoming())
+        && !('sentAt' in incoming())
+        && (
+          incoming().eventType == 'contact_request' ||
+          isVerified()
+        );
+      allow update: if isValidId(notificationId)
+        && isAdmin()
+        && isValidEmailNotification(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'gmailMessageId', 'sentAt']);
+      allow delete: if isValidId(notificationId) && isAdmin();
+    }
+  }
+}

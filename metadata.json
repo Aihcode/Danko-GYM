@@ -1,0 +1,6 @@
+{
+  "name": "DANKO GYM - Fitness Center",
+  "description": "Centro de entrenamiento de alto rendimiento: musculación, powerlifting, HIIT y asesoría personalizada.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
